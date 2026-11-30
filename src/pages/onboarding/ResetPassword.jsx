@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { supabase } from '@/lib/supabase'
-import { Button } from '@/components/ui/button'
 import { PasswordInput } from '@/components/ui/password-input'
+import LoginShell, { LoginLoading } from '@/components/auth/LoginShell'
 import { Label } from '@/components/ui/label'
 import AuthCard from '@/components/onboarding/AuthCard'
 import { GoogleIcon, OrDivider } from '@/components/onboarding/SsoButtons'
@@ -200,103 +200,26 @@ export default function ResetPassword() {
     }
 
     if (status === 'checking') {
-        return (
-            <AuthCard title="Verifying your link" subtitle="One moment while we check your reset link...">
-                <div className="flex justify-center py-2">
-                    <div className="h-6 w-6 rounded-full border-2 border-muted border-t-[var(--rsonboard-navy)] animate-spin" />
-                </div>
-            </AuthCard>
-        )
+        return <LoginLoading />
     }
 
     if (status === 'invalid') {
         return (
-            <AuthCard title="Link expired" subtitle="This password reset link is invalid, has already been used, or has expired.">
-                <div className="space-y-3">
-                    <Button
-                        onClick={() => navigate('/forgot-password', { replace: true })}
-                        className="w-full bg-[var(--rsonboard-navy)] hover:bg-[var(--rsonboard-navy-hover)] text-white"
-                    >
-                        Send a new link
-                    </Button>
-                    <Button
-                        variant="outline"
-                        onClick={() => navigate('/sign-in', { replace: true })}
-                        className="w-full"
-                    >
-                        Back to sign in
-                    </Button>
-                </div>
-            </AuthCard>
-        )
-    }
-
-    if (status === 'switch_failed') {
-        return (
-            <AuthCard title="Google account not changed" subtitle={switchError}>
-                <div className="space-y-3">
-                    <Button
-                        type="button"
-                        variant="outline"
-                        disabled={googleLoading}
-                        onClick={handleRetryGoogle}
-                        className="w-full h-10 gap-2"
-                    >
-                        <GoogleIcon />
-                        {googleLoading ? 'Redirecting...' : 'Choose a Google account'}
-                    </Button>
-                    <Button
-                        variant="ghost"
-                        onClick={() => {
-                            sessionStorage.removeItem(SWITCH_KEY)
-                            navigate('/sign-in', { replace: true })
-                        }}
-                        className="w-full"
-                    >
-                        Back to sign in
-                    </Button>
-                </div>
-            </AuthCard>
-        )
-    }
-
-    if (status === 'done') {
-        return (
-            <AuthCard
-                title={googleOnly ? 'Password set' : 'Password updated'}
-                subtitle={googleOnly
-                    ? 'You can now sign in with your email and password, or keep using Google.'
-                    : 'Your password has been changed. Sign in with your new password to continue.'}
-            >
-                <div className="space-y-4">
-                    {signInEmail && (
-                        <div className="rounded-lg bg-muted/50 px-4 py-3 text-sm">
-                            <p className="text-muted-foreground">Sign in with</p>
-                            <p className="font-medium break-all">{signInEmail}</p>
-                        </div>
-                    )}
-                    <Button
-                        onClick={() => navigate('/sign-in', { replace: true })}
-                        className="w-full bg-[var(--rsonboard-navy)] hover:bg-[var(--rsonboard-navy-hover)] text-white"
-                    >
-                        Sign in
-                    </Button>
-                </div>
-            </AuthCard>
+            <LoginShell backTo="/sign-in" title="Link expired" subtitle="This password reset link is invalid or has expired.">
+                <Link to="/sign-in" replace className="lr-btn lr-btn-primary w-full">
+                    Request a new link
+                </Link>
+            </LoginShell>
         )
     }
 
     return (
-        <AuthCard
-            title={googleOnly ? 'Set a password' : 'Choose a new password'}
-            subtitle={googleOnly
-                ? 'You can keep signing in with Google. A password lets you sign in with your email too.'
-                : 'Enter a new password for your account'}
-        >
-            <form onSubmit={handleSubmit} className="space-y-4">
-                <div className="space-y-1.5">
-                    <Label htmlFor="password">New password</Label>
+        <LoginShell backTo="/sign-in" title="Choose a new password" subtitle="Enter a new password for your account.">
+            <form onSubmit={handleSubmit} className="space-y-5">
+                <div>
+                    <label htmlFor="password" className="text-sm font-semibold text-[var(--lr-navy)]">New password</label>
                     <PasswordInput
+                        as="input"
                         id="password"
                         autoComplete="new-password"
                         maxLength={MAX_PASSWORD_LENGTH}
@@ -306,16 +229,17 @@ export default function ResetPassword() {
                             clearErrors()
                         }}
                         placeholder="Enter your new password"
-                        className="focus-visible:border-[var(--rsonboard-navy)] focus-visible:ring-[var(--rsonboard-navy)]/40"
+                        className="lr-input"
                         required
                     />
-                    <div className="pt-1">
+                    <div className="pt-3">
                         <PasswordRequirements password={password} />
                     </div>
                 </div>
-                <div className="space-y-1.5">
-                    <Label htmlFor="confirm">Confirm new password</Label>
+                <div>
+                    <label htmlFor="confirm" className="text-sm font-semibold text-[var(--lr-navy)]">Confirm new password</label>
                     <PasswordInput
+                        as="input"
                         id="confirm"
                         autoComplete="new-password"
                         maxLength={MAX_PASSWORD_LENGTH}
@@ -325,46 +249,22 @@ export default function ResetPassword() {
                             clearErrors()
                         }}
                         placeholder="Re-enter your new password"
-                        className="focus-visible:border-[var(--rsonboard-navy)] focus-visible:ring-[var(--rsonboard-navy)]/40"
+                        className="lr-input"
                         aria-invalid={!!confirmError}
                         aria-describedby={confirmError ? 'confirm-error' : undefined}
                         required
                     />
                     {confirmError && (
-                        <p id="confirm-error" className="text-sm text-red-500">{confirmError}</p>
+                        <p id="confirm-error" className="lr-error">{confirmError}</p>
                     )}
                 </div>
 
-                {error && <p className="text-sm text-red-500">{error}</p>}
+                {error && <p role="alert" className="lr-error">{error}</p>}
 
-                <Button
-                    type="submit"
-                    disabled={loading || googleLoading}
-                    className="w-full bg-[var(--rsonboard-navy)] hover:bg-[var(--rsonboard-navy-hover)] text-white focus-visible:ring-[var(--rsonboard-navy)]/40"
-                >
-                    {loading ? 'Saving...' : googleOnly ? 'Set password' : 'Update password'}
-                </Button>
+                <button type="submit" disabled={loading} className="lr-btn lr-btn-primary w-full">
+                    {loading ? 'Saving...' : 'Update password'}
+                </button>
             </form>
-
-            <div className="my-4">
-                <OrDivider />
-            </div>
-
-            <Button
-                type="button"
-                variant="outline"
-                disabled={loading || googleLoading}
-                onClick={handleUseGoogle}
-                className="w-full h-10 gap-2"
-            >
-                <GoogleIcon />
-                {googleLoading ? 'Redirecting...' : hasGoogle ? 'Use a different Google account' : 'Sign in with Google instead'}
-            </Button>
-            <p className="mt-2 text-xs text-center text-muted-foreground">
-                {hasGoogle
-                    ? 'Pick any Google account. It will replace the one you sign in with now.'
-                    : 'Your account will switch to Google sign-in instead of a password.'}
-            </p>
-        </AuthCard>
+        </LoginShell>
     )
 }
