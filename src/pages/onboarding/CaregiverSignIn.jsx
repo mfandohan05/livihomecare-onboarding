@@ -118,15 +118,14 @@ export default function CaregiverSignIn() {
                 </div>
 
                 {error && <p role="alert" className="lr-error">{error}</p>}
-                {notice && <p role="status" className="lr-muted text-sm">{notice}</p>}
 
                 <button type="submit" disabled={loading} className="lr-btn lr-btn-primary w-full">
                     {loading ? 'Signing in...' : 'Sign in'}
                 </button>
 
-                <button
-                    type="button"
-                    onClick={handleForgotPassword}
+                <Link
+                    to="/forgot-password"
+                    state={{ email: email.trim() }}
                     className="mx-auto block text-sm font-medium text-[var(--lr-text-2)] hover:text-[var(--lr-navy)]"
                 >
                     Forgot password?

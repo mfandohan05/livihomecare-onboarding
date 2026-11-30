@@ -3,7 +3,7 @@ import { Navigate, useNavigate } from 'react-router-dom'
 import { Loader2, ChevronRight } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { clearActiveCompany, getMyCaregiverContext, setActiveCompany } from '@/lib/caregiver'
-import AuthCard from '@/components/onboarding/AuthCard'
+import LoginShell from '@/components/auth/LoginShell'
 import { Button } from '@/components/ui/button'
 
 export default function ChooseCompany() {
@@ -62,14 +62,14 @@ export default function ChooseCompany() {
 
     if (state.status === 'norecord') {
         return (
-            <AuthCard title="No onboarding found" subtitle="This account isn't linked to an employee onboarding. If you think this is a mistake, please contact your employer.">
+            <LoginShell title="No onboarding found" subtitle="This account isn't linked to an employee onboarding. If you think this is a mistake, please contact your employer." backTo={null}>
                 <Button variant="outline" className="w-full" onClick={signOut}>Sign out</Button>
-            </AuthCard>
+            </LoginShell>
         )
     }
 
     return (
-        <AuthCard title="Choose a company" subtitle="Your account is linked to more than one employer. Which one do you want to continue with?">
+        <LoginShell title="Choose a company" subtitle="Your account is linked to more than one employer. Which one do you want to continue with?" backTo={null}>
             <div className="space-y-2">
                 {state.companies.map((company) => (
                     <button
@@ -89,6 +89,6 @@ export default function ChooseCompany() {
                 ))}
             </div>
             <Button variant="ghost" className="w-full mt-4" onClick={signOut}>Sign out</Button>
-        </AuthCard>
+        </LoginShell>
     )
 }

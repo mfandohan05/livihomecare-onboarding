@@ -4,7 +4,7 @@ import { supabase } from '@/lib/supabase'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import AuthCard from '@/components/onboarding/AuthCard'
+import LoginShell from '@/components/auth/LoginShell'
 
 const RESEND_COOLDOWN_SECONDS = 60
 
@@ -48,7 +48,7 @@ export default function ForgotPassword() {
 
     if (sentTo) {
         return (
-            <AuthCard title="Check your email" subtitle={`If an account exists for ${sentTo}, we sent a link to reset your password.`}>
+            <LoginShell title="Check your email" subtitle={`If an account exists for ${sentTo}, we sent a link to reset your password.`} backTo={null}>
                 <div className="space-y-4">
                     <p className="text-sm text-muted-foreground">
                         The link can only be used once. If you don't see the email in a few minutes, check your spam or junk folder.
@@ -84,12 +84,12 @@ export default function ForgotPassword() {
                         Use a different email
                     </button>
                 </div>
-            </AuthCard>
+            </LoginShell>
         )
     }
 
     return (
-        <AuthCard title="Forgot your password?" subtitle="Enter the email you sign in with and we'll send you a link to reset it.">
+        <LoginShell title="Forgot your password?" subtitle="Enter the email you sign in with and we'll send you a link to reset it." backTo={null}>
             <form onSubmit={handleSubmit} className="space-y-4">
                 <div className="space-y-1.5">
                     <Label htmlFor="email">Email</Label>
@@ -125,6 +125,6 @@ export default function ForgotPassword() {
                     Back to sign in
                 </Link>
             </form>
-        </AuthCard>
+        </LoginShell>
     )
 }
