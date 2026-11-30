@@ -1,4 +1,6 @@
 import { serviceClient } from '../_shared/caregiverAccess.ts'
+import { consumeProof, findValidProof, isInviteLinkExpired } from '../_shared/caregiverVerification.ts'
+import { MAX_PASSWORD_LENGTH, meetsPasswordRules, PASSWORD_REQUIREMENTS_MESSAGE } from '../_shared/passwordPolicy.js'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -11,9 +13,6 @@ const json = (body: unknown, status = 200) =>
     headers: { ...corsHeaders, 'Content-Type': 'application/json' },
   })
 
-const MIN_PASSWORD_LENGTH = 8
-const MAX_PASSWORD_LENGTH = 72
-
 // Creates the Supabase Auth user for a caregiver and links it to their row.
 // The email always comes from the caregivers row — never from the request. The
 // emailed onboarding link (token) is the proof of ownership, so the address is
@@ -25,11 +24,11 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const { token, password } = await req.json()
+    const { token, password, proof } = await req.json()
     if (!token || typeof token !== 'string') return json({ error: 'Invalid or expired link' }, 404)
 
-    if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH) {
-      return json({ success: false, error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters.` })
+    if (!meetsPasswordRules(password)) {
+      return json({ success: false, error: PASSWORD_REQUIREMENTS_MESSAGE })
     }
     if (password.length > MAX_PASSWORD_LENGTH) {
       return json({ success: false, error: `Password must be at most ${MAX_PASSWORD_LENGTH} characters.` })
@@ -39,7 +38,7 @@ Deno.serve(async (req) => {
 
     const { data: caregiver, error: lookupError } = await supabase
       .from('caregivers')
-      .select('id, email, status, link_expires_at, user_id')
+      .select('id, email, status, source, link_expires_at, user_id')
       .eq('token', token)
       .maybeSingle()
 
@@ -49,10 +48,12 @@ Deno.serve(async (req) => {
       return json({ success: false, alreadyExists: true, error: 'An account already exists. Please sign in.' })
     }
 
-    const isExpired = caregiver.status === 'pending' &&
-      caregiver.link_expires_at &&
-      new Date() > new Date(caregiver.link_expires_at)
-    if (isExpired) return json({ error: 'Invalid or expired link' }, 404)
+    if (isInviteLinkExpired(caregiver)) return json({ error: 'Invalid or expired link' }, 404)
+
+    const proofRowId = await findValidProof(supabase, caregiver.id, proof)
+    if (!proofRowId) {
+      return json({ success: false, verificationRequired: true, error: 'Please verify your identity again.' })
+    }
 
     const { data: created, error: createError } = await supabase.auth.admin.createUser({
       email: caregiver.email,
@@ -62,7 +63,7 @@ Deno.serve(async (req) => {
 
     if (createError || !created?.user) {
       if (createError?.code === 'weak_password') {
-        return json({ success: false, error: createError.message })
+        return json({ success: false, error: PASSWORD_REQUIREMENTS_MESSAGE })
       }
       // An auth user already exists for this email (another caregiver record, an
       // admin, ...). Never link to it — that would hand this link's holder an
@@ -90,7 +91,8 @@ Deno.serve(async (req) => {
       return json({ success: false, alreadyExists: true, error: 'An account already exists. Please sign in.' })
     }
 
-    return json({ success: true })
+    await consumeProof(supabase, proofRowId)
+    return json({ success: true, email: caregiver.email })
   } catch (err) {
     console.error('caregiver-create-account failed:', err)
     return json({ error: 'Could not create account' }, 500)

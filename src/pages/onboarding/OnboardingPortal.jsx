@@ -19,9 +19,14 @@ import { useSaveProgress, loadProgress as loadLocalProgress } from '@/hooks/useO
 
 import { updateCaregiverStatus, saveProgress, loadProgress, checkpointTimeLog } from '@/lib/caregiver'
 import { supabase } from '@/lib/supabase'
+import { applyBranding, hasCachedBranding } from '@/lib/branding'
 
 import { toast } from 'sonner'
 import SurePayrollGuidePage from './onboarding-pages/SurePayrollGuidePage'
+import NeedHelpLink from '@/components/help/NeedHelpLink'
+import { useNavigate } from 'react-router-dom'
+import ProfilePromptDialog from '@/components/onboarding/ProfilePromptDialog'
+import LoginShell from '@/components/auth/LoginShell'
 
 import {
     Heart,
@@ -88,10 +93,19 @@ export default function OnboardingPortal({ initialCaregiver, viewer }) {
     const [caregiver, setCaregiver] = useState(initialCaregiver)
     const [companyId, setCompanyId] = useState("");
     const [companyData, setCompanyData] = useState({});
+    const [brandingLoaded, setBrandingLoaded] = useState(false)
     const [loading, setLoading] = useState(true)
     const [steps, setSteps] = useState([])
     const [activeStep, setActiveStep] = useState(1)
     const hasSavedCompletion = useRef(false);
+    const navigate = useNavigate()
+    const [showProfilePrompt, setShowProfilePrompt] = useState(false)
+    const statusSaved = useRef(Promise.resolve())
+
+    const goToProfile = async () => {
+        await statusSaved.current
+        navigate('/my-profile')
+    }
     const [formData, setFormData] = useState({
         personalInfo: {},
         competency: { checked: {}, lunch: '', dinner: '' },
@@ -238,7 +252,7 @@ export default function OnboardingPortal({ initialCaregiver, viewer }) {
             if (data.features?.length > 0) {
                 const [lng, lat] = data.features[0].center
                 await supabase.functions.invoke('save-caregiver-location', {
-                    body: { lat, lng }
+                    body: { lat, lng, companyId: caregiver.company_id }
                 })
             }
         } catch (e) {
@@ -260,7 +274,8 @@ export default function OnboardingPortal({ initialCaregiver, viewer }) {
                 step.id === lastStep.id ? { ...step, status: 'completed' } : step
             ))
             setCaregiver(prev => prev ? { ...prev, status: 'completed' } : prev)
-            updateCaregiverStatus('completed')
+            statusSaved.current = updateCaregiverStatus('completed')
+            if (initialCaregiver.status !== 'completed') setShowProfilePrompt(true)
 
             const saveLog = async () => {
                 await checkpointTimeLog(caregiver.id, companyId, storageKey, getHoursWorked, true);
@@ -291,19 +306,26 @@ export default function OnboardingPortal({ initialCaregiver, viewer }) {
             return;
         }
         const loadCompanyInformation = async () => {
-            const { data } = await supabase
-                .from('company_branding')
-                .select('company_name, primary_color, secondary_bg_color, hover_color, phone, support_email, next_steps, welcome_summary, ersp_url')
-                .eq('company_id', companyId)
-                .single();
+            try {
+                const { data } = await supabase
+                    .from('company_branding')
+                    .select('company_name, primary_color, secondary_bg_color, hover_color, phone, support_email, next_steps, welcome_summary, ersp_url')
+                    .eq('company_id', companyId)
+                    .single();
 
-            if (data) {
-                setCompanyData(data);
-                document.documentElement.style.setProperty('--primary-color', data.primary_color)
-                document.documentElement.style.setProperty('--secondary-bg', data.secondary_bg_color)
-                document.documentElement.style.setProperty('--hover-color', data.hover_color)
+                if (data) {
+                    setCompanyData(data);
+                    applyBranding({
+                        primary: data.primary_color,
+                        hover: data.hover_color,
+                        secondary: data.secondary_bg_color,
+                    })
+                }
+            } catch (err) {
+                console.error('Company information could not be loaded:', err)
+            } finally {
+                setBrandingLoaded(true)
             }
-
         }
 
         loadCompanyInformation();
@@ -341,17 +363,11 @@ export default function OnboardingPortal({ initialCaregiver, viewer }) {
 
     if (!caregiver) {
         return (
-            <div className="min-h-screen flex items-center justify-center">
-                <div className="text-center max-w-md px-8">
-                    <h1 className="text-2xl font-bold mb-2">Link not found</h1>
-                    <p className="text-muted-foreground">
-                        This onboarding link is invalid or has expired. Please contact Livi Home Care for a new link.
-                    </p>
-                    <p className="text-sm text-muted-foreground mt-4">
-                        📞 980-416-6127 &nbsp;|&nbsp; ✉️ office@livihomecare.com
-                    </p>
-                </div>
-            </div>
+            <LoginShell
+                backTo={null}
+                title="Link not found"
+                subtitle="This onboarding link is invalid or has expired. Please contact your employer for a new link."
+            />
         )
     }
 
@@ -550,6 +566,15 @@ export default function OnboardingPortal({ initialCaregiver, viewer }) {
     }
     const isCompleted = caregiver?.status === 'completed' ||
         steps.every(s => s.status === 'completed')
+
+    if (caregiver?.company_id && !brandingLoaded && !hasCachedBranding()) {
+        return (
+            <div className="min-h-screen flex items-center justify-center">
+                <div className="w-8 h-8 border-4 border-muted-foreground border-t-transparent rounded-full animate-spin" />
+            </div>
+        )
+    }
+
     return (
         <SidebarProvider>
             {saving && (
@@ -570,17 +595,26 @@ export default function OnboardingPortal({ initialCaregiver, viewer }) {
                 getHoursWorked={getHoursWorked}
                 isCompleted={isCompleted}
             />
-            <SidebarInset className="overflow-y-auto">
+            <SidebarInset className="relative overflow-y-auto">
                 {isPreview && (
                     <div className="bg-amber-500 text-white text-center text-xs py-2 font-medium">
                         Preview Mode — changes cannot be made.
                     </div>
                 )}
+                {/* Opens the FAQ in a new tab at this step's topic, so no work is lost. */}
+                <NeedHelpLink stepName={steps.find(s => s.id === activeStep)?.stepName} className="absolute right-4 top-4 z-10 sm:right-8" />
                 <fieldset disabled={isPreview} className='contents'>
                     {renderStep()}
                 </fieldset>
 
             </SidebarInset>
+            {showProfilePrompt && (
+                <ProfilePromptDialog
+                    name={caregiver?.name?.split(' ')[0]}
+                    onContinue={goToProfile}
+                    onDismiss={() => setShowProfilePrompt(false)}
+                />
+            )}
         </SidebarProvider>
     )
 }

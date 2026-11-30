@@ -5,6 +5,7 @@ import { Search } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { useCompany } from '@/context/CompanyContext'
+import HowDoesThisWork from '@/components/help/HowDoesThisWork'
 
 const ACTION_LABELS = {
     viewed_ssn: 'Viewed SSN',
@@ -24,11 +25,16 @@ const ACTION_LABELS = {
     uploaded_doc_on_behalf: "Uploaded Document For Employee",
     updated_employee_info: "Updated Employee Info",
     cancelled_onboarding: "Cancelled Onboarding",
+    reset_caregiver_password: "Reset Employee Password",
+    imported_employees: "Imported Employees",
+    resent_invitation: "Resent Invitation",
+    exported_report: "Exported Report",
+    sent_broadcast: "Sent Broadcast",
 }
 
 const actionColor = (action) => {
     if (action.includes('deleted') || (action.includes('remove')) || (action.includes('reset')) || action.includes('cancelled')) return 'bg-red-50 text-red-700 border-red-200'
-    if (action.includes('viewed') || action.includes('opened') || (action.includes('created')) || (action.includes('up'))) return 'bg-amber-50 text-amber-700 border-amber-200'
+    if (action.includes('viewed') || action.includes('exported') || action.includes('opened') || (action.includes('created')) || (action.includes('up'))) return 'bg-amber-50 text-amber-700 border-amber-200'
     if (action.includes('signed') || action.includes('completed') || action.includes('Completed') || action.includes('Started') || action.includes('regenerate')) return 'bg-[#E8F0D0] text-[#577C09] border-[#577C09]/20'
     return 'bg-muted text-muted-foreground border-border'
 }
@@ -179,6 +185,7 @@ export default function AdminLogs() {
                     <h1 className="text-2xl font-bold">Audit Logs</h1>
                     <p className="text-muted-foreground">{total} total entries</p>
                 </div>
+                <HowDoesThisWork article="audit-logs" />
             </div>
 
             <div className="flex flex-col sm:flex-row gap-3 mb-6 sm:flex-wrap">

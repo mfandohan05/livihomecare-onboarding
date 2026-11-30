@@ -53,7 +53,7 @@ export default function StudioCompanyEditor() {
     const fetchCompany = async () => {
         setLoading(true)
         try {
-            const data = await callStudioFunction('studio-get-company', { companyId: id })
+            const data = await callStudioFunction('studio/get-company', { companyId: id })
             setCompany({
                 ...data,
                 admin_notification_emails: data.admin_notification_emails || [],
@@ -114,7 +114,7 @@ export default function StudioCompanyEditor() {
         setUploadingLogo(true)
         try {
             const base64 = await fileToBase64(file)
-            const result = await callStudioFunction('studio-upload-logo', {
+            const result = await callStudioFunction('studio/upload-logo', {
                 companyId: id,
                 fileBase64: base64,
                 contentType: file.type,
@@ -155,7 +155,7 @@ export default function StudioCompanyEditor() {
                 payload.ein = einDraft.trim()
             }
 
-            const updated = await callStudioFunction('studio-update-company', payload)
+            const updated = await callStudioFunction('studio/update-company', payload)
             setCompany({
                 ...updated,
                 admin_notification_emails: updated.admin_notification_emails || [],
@@ -257,6 +257,17 @@ export default function StudioCompanyEditor() {
                 </div>
                 <Button type="button" variant="outline" size="sm" onClick={() => navigate(`/studio/companies/${id}/orientation`)}>
                     Manage orientation
+                    <ChevronRight className="w-4 h-4" />
+                </Button>
+            </div>
+
+            <div className="bg-white rounded-xl border border-border p-4 mb-8 flex items-center justify-between">
+                <div>
+                    <p className="text-sm font-medium">Training</p>
+                    <p className="text-xs text-muted-foreground">Post-onboarding trainings with slides, quizzes, and due dates</p>
+                </div>
+                <Button type="button" variant="outline" size="sm" onClick={() => navigate(`/studio/companies/${id}/training`)}>
+                    Manage training
                     <ChevronRight className="w-4 h-4" />
                 </Button>
             </div>

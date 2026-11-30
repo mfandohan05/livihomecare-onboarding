@@ -1,9 +1,4 @@
 import { supabase } from './supabase'
-
-// Resolves an emailed onboarding link. The token is only a pointer: the response
-// says whether the caller may proceed ({ state: 'ok', viewer, caregiver }), must
-// create an account ({ state: 'needs_signup', name, email }) or must sign in
-// ({ state: 'needs_signin' }). Returns null for an invalid or expired link.
 export async function getCaregiverByToken(token) {
   const { data, error } = await supabase.functions.invoke('get-caregiver-by-token', {
     body: { token }
@@ -13,27 +8,121 @@ export async function getCaregiverByToken(token) {
   return data
 }
 
-// The caregiver record of the signed-in user, derived server-side from the
-// session. Returns null when signed out or when the user has no onboarding record.
-export async function getMyCaregiver() {
-  const { data, error } = await supabase.functions.invoke('get-my-caregiver')
+const ACTIVE_COMPANY_KEY = 'livi_active_company'
 
-  if (error) return null
-  return data?.caregiver ?? null
+export function getActiveCompany() {
+  return localStorage.getItem(ACTIVE_COMPANY_KEY)
 }
 
-export async function createCaregiverAccount(token, password) {
+export function setActiveCompany(companyId) {
+  if (companyId) localStorage.setItem(ACTIVE_COMPANY_KEY, companyId)
+}
+
+export function clearActiveCompany() {
+  localStorage.removeItem(ACTIVE_COMPANY_KEY)
+}
+
+export async function getMyCaregiverContext() {
+  const { data, error } = await supabase.functions.invoke('get-my-caregiver', {
+    body: { companyId: getActiveCompany() }
+  })
+
+  if (error) return { caregiver: null, companies: [] }
+  const caregiver = data?.caregiver ?? null
+  if (caregiver) setActiveCompany(caregiver.company_id)
+  return { caregiver, companies: data?.companies ?? [] }
+}
+
+export async function getMyCaregiver() {
+  const { caregiver } = await getMyCaregiverContext()
+  return caregiver
+}
+
+export async function createCaregiverAccount(token, password, proof) {
   const { data, error } = await supabase.functions.invoke('caregiver-create-account', {
-    body: { token, password }
+    body: { token, password, proof }
   })
 
   if (error) return { success: false, error: 'Could not create your account. Please try again.' }
   return data
 }
 
+const proofKey = (token) => `livi_verification_proof_${token}`
+
+export function getVerificationProof(token) {
+  return sessionStorage.getItem(proofKey(token))
+}
+
+export function setVerificationProof(token, proof) {
+  sessionStorage.setItem(proofKey(token), proof)
+}
+
+export function clearVerificationProof(token) {
+  sessionStorage.removeItem(proofKey(token))
+}
+
+const ssoIntentKey = (token) => `livi_sso_intent_${token}`
+
+export function markSsoIntent(token) {
+  sessionStorage.setItem(ssoIntentKey(token), '1')
+}
+
+export function hasSsoIntent(token) {
+  return sessionStorage.getItem(ssoIntentKey(token)) === '1'
+}
+
+export function clearSsoIntent(token) {
+  sessionStorage.removeItem(ssoIntentKey(token))
+}
+
+export async function sendVerificationCode(token) {
+  const { data, error } = await supabase.functions.invoke('caregiver-send-code', {
+    body: { token }
+  })
+
+  if (error) return { success: false, error: 'We could not send the code. Please try again.' }
+  return data
+}
+
+export async function verifyVerificationCode(token, code) {
+  const { data, error } = await supabase.functions.invoke('caregiver-verify-code', {
+    body: { token, code }
+  })
+
+  if (error) return { success: false, error: 'Could not verify the code. Please try again.' }
+  return data
+}
+
+export async function linkSsoAccount(token, proof) {
+  const { data, error } = await supabase.functions.invoke('caregiver-link-sso', {
+    body: { token, proof }
+  })
+
+  if (error) return { success: false, error: 'Could not link your account. Please try again.' }
+  return data
+}
+
+export async function usesGoogleSignIn(email) {
+  const { data, error } = await supabase.functions.invoke('caregiver-sign-in-method', {
+    body: { email }
+  })
+
+  if (error) return false
+  return data?.usesGoogle === true
+}
+
+export async function signInWithSso(provider, redirectTo) {
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider,
+    options: { redirectTo }
+  })
+
+  return { error }
+}
+
 export async function updateCaregiverStatus(status) {
   const { error } = await supabase.functions.invoke('update-caregiver-status', {
-    body: { status }
+    body: { status, companyId: getActiveCompany() }
   })
 
   if (error) console.error('Error updating status:', error)

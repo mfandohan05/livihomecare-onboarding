@@ -13,8 +13,9 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { LayoutDashboard, Users, LogOut, ChevronDown, Map, Logs, Menu } from 'lucide-react'
+import { LayoutDashboard, Users, LogOut, ChevronDown, Map, Logs, Menu, BookOpen, GraduationCap, Loader2, Settings, FileSpreadsheet, Megaphone } from 'lucide-react'
 import { APP_VERSION } from '@/version'
+import { getCachedBranding } from '@/lib/branding'
 import { useCompany } from '@/context/CompanyContext'
 
 export default function AdminLayout({ children }) {
@@ -22,7 +23,7 @@ export default function AdminLayout({ children }) {
     const location = useLocation()
     const [adminName, setAdminName] = useState('');
     const [adminRole, setAdminRole] = useState('');
-    const { companyName, primaryColor, secondaryColor, logoUrl } = useCompany();
+    const { companyName, primaryColor, secondaryColor, logoUrl, hasAccess, loading } = useCompany();
 
     useEffect(() => {
         const fetchAdmin = async () => {
@@ -72,20 +73,32 @@ export default function AdminLayout({ children }) {
         navigate('/admin/login')
     }
 
-    const navItems = [
+    const navItems = !hasAccess ? [] : [
         { label: 'Dashboard', path: '/admin/dashboard', icon: LayoutDashboard },
         { label: 'Employees', path: '/admin/employees', icon: Users },
+        { label: 'Reports', path: '/admin/reports', icon: FileSpreadsheet },
+        { label: 'Broadcast', path: '/admin/broadcast', icon: Megaphone },
         { label: 'Caregiver Map', path: '/admin/map', icon: Map },
-        ...(adminRole === 'superadmin' ? [{ label: 'Logs', path: '/admin/logs', icon: Logs }] : [])
+        { label: 'Training', path: '/admin/training', icon: GraduationCap },
+        ...(adminRole === 'superadmin' ? [{ label: 'Logs', path: '/admin/logs', icon: Logs }] : []),
+        { label: 'How-To Guide', path: '/admin/help', icon: BookOpen },
     ]
 
     const isActive = (path) => location.pathname === path || location.pathname.startsWith(path + '/')
+
+    if (loading && !getCachedBranding()?.companyName) {
+        return (
+            <div className="min-h-screen flex items-center justify-center">
+                <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
+            </div>
+        )
+    }
 
     return (
         <div className="min-h-screen bg-muted/30">
             <div className="bg-white border-b border-border px-4 sm:px-6 md:px-8 py-3 flex items-center justify-between gap-2 sticky top-0 z-50">
                 <div className="flex items-center gap-3 md:gap-8 min-w-0">
-                    <div className="flex items-center gap-2.5 cursor-pointer min-w-0" onClick={() => navigate('/admin/dashboard')}>
+                    <div className="flex items-center gap-2.5 cursor-pointer min-w-0" onClick={() => navigate(hasAccess ? '/admin/dashboard' : '/admin/billing')}>
                         <img src={logoUrl} alt={companyName + " logo"} className="w-9 h-9 md:w-[50px] md:h-[50px] object-contain shrink-0" />
                         <div className="min-w-0">
                             <p className="font-semibold text-sm leading-none truncate">{companyName}</p>
@@ -114,7 +127,14 @@ export default function AdminLayout({ children }) {
                 </div>
 
                 <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-                    <div className="md:hidden">
+                    {hasAccess && <button
+                        onClick={() => navigate('/admin/help')}
+                        aria-label="How-To Guide"
+                        className={`md:hidden flex items-center justify-center w-9 h-9 rounded-md transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary-color)] ${isActive('/admin/help') ? 'bg-[var(--secondary-bg)] text-[var(--primary-color)]' : 'text-muted-foreground hover:text-foreground hover:bg-muted'}`}
+                    >
+                        <BookOpen className="w-5 h-5" />
+                    </button>}
+                    {hasAccess && <div className="md:hidden">
                         <DropdownMenu>
                             <DropdownMenuTrigger asChild>
                                 <button
@@ -137,7 +157,7 @@ export default function AdminLayout({ children }) {
                                 ))}
                             </DropdownMenuContent>
                         </DropdownMenu>
-                    </div>
+                    </div>}
 
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>
@@ -150,6 +170,15 @@ export default function AdminLayout({ children }) {
                             </button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="w-48">
+                            {adminRole === 'superadmin' && (
+                                <DropdownMenuItem
+                                    onClick={() => navigate('/admin/billing')}
+                                    className="flex items-center gap-2 cursor-pointer focus:bg-[var(--primary-color)] focus:text-white"
+                                >
+                                    <Settings className="w-4 h-4" />
+                                    Manage
+                                </DropdownMenuItem>
+                            )}
                             <DropdownMenuItem
                                 onClick={handleSignOut}
                                 className="flex items-center gap-2 text-red-600 focus:bg-[var(--primary-color)] cursor-pointer"

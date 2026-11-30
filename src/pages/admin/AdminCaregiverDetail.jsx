@@ -1,8 +1,10 @@
 import { useState, useEffect, useRef } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '@/lib/supabase'
+import { toast } from 'sonner'
+import { functionError } from '@/lib/functionError'
 import { Button } from '@/components/ui/button'
-import { ArrowLeft, Upload, Eye, EyeOff, Loader2, CheckCircle, Pencil, CalendarClock } from 'lucide-react'
+import { ArrowLeft, Upload, Eye, EyeOff, Loader2, CheckCircle, Pencil, CalendarClock, Mail } from 'lucide-react'
 import {
     AlertDialog,
     AlertDialogContent,
@@ -11,12 +13,16 @@ import {
     AlertDialogDescription,
 } from '@/components/ui/alert-dialog'
 import { Input } from '@/components/ui/input'
+import { PasswordInput } from '@/components/ui/password-input'
 import { Label } from '@/components/ui/label'
 import { formatPhone } from '@/lib/formUtils'
+import { formatPayRate } from '@/lib/formUtils'
 import { logImportantAction } from '@/lib/logAction'
 import { useCompany } from '@/context/CompanyContext'
 import ExpirationDateDialog from '@/components/global/ExpirationDateDialog'
 import { ExpirationBadge } from '@/components/admin/ExpirationBadge'
+import HowDoesThisWork from '@/components/help/HowDoesThisWork'
+import AdminCaregiverTraining from '@/components/training/AdminCaregiverTraining'
 import {
     EXPIRATION_REQUIRED_TYPES,
     collapseAliasedDocuments,
@@ -27,14 +33,16 @@ import {
     toExpirationTimestamp,
 } from '@/lib/documentExpiration'
 
-const statusColor = (status) => {
+const statusColor = (status, source) => {
+    if (source === 'imported' && status === 'completed') return 'text-sky-700 bg-sky-50'
     if (status === 'completed') return 'text-[#577C09] bg-[#E8F0D0]'
     if (status === 'in_progress') return 'text-amber-700 bg-amber-50'
     if (status === 'cancelled') return 'text-red-700 bg-red-50'
     return 'text-muted-foreground bg-muted'
 }
 
-const statusLabel = (status) => {
+const statusLabel = (status, source) => {
+    if (source === 'imported' && status === 'completed') return 'Imported'
     if (status === 'completed') return 'Completed'
     if (status === 'in_progress') return 'In Progress'
     if (status === 'cancelled') return 'Cancelled'
@@ -95,6 +103,7 @@ const docLabel = (type) => {
         oig_exclusion: "OIG Exclusion Screening Result",
         drug_test_results: "Drug Test Result",
         employee_policy_manual: "Employee Policy Manual (Signed)",
+        fraud_waste_abuse: "Fraud, Waste, & Abuse",
     }
     return labels[type] || type
 }
@@ -130,7 +139,7 @@ const DOCUMENT_CATEGORIES = [
             'criminal_background_check', 'criminal_background_check_signed',
             'new_hire_notification', 'new_hire_notification_signed',
             'pre_employment_orientation', 'orientation_checklist_signed',
-            'wotc_disclosure', 'direct_deposit_authorization', 'contractor_agreement',
+            'wotc_disclosure', 'direct_deposit_authorization', 'contractor_agreement', 'fraud_waste_abuse',
         ],
     },
 ]
@@ -198,6 +207,9 @@ export default function AdminCaregiverDetail() {
     const [cancelPassword, setCancelPassword] = useState('');
     const [cancelError, setCancelError] = useState(null)
     const [cancelLoading, setCancelLoading] = useState(false)
+    const [showResetPasswordConfirm, setShowResetPasswordConfirm] = useState(false)
+    const [resetPasswordLoading, setResetPasswordLoading] = useState(false)
+    const [resetPasswordResult, setResetPasswordResult] = useState(null)
     const { companyId } = useCompany();
     const [roleSteps, setRoleSteps] = useState([])
     const [signableDocs, setSignableDocs] = useState([])
@@ -268,8 +280,15 @@ export default function AdminCaregiverDetail() {
         fetchRoleSteps()
     }, [companyId, caregiver?.role])
 
+    const saveErrorMessage = (error) => {
+        if (error.code !== '23505') return 'Could not save the changes. Please try again.'
+        if (/email/i.test(error.message)) return 'Another employee already uses this email address.'
+        if (/employee_id/i.test(error.message)) return 'Another employee already has this employee ID.'
+        return 'These details match another employee, so the changes were not saved.'
+    }
+
     const handleSaveInfo = async () => {
-        await supabase
+        const { error } = await supabase
             .from('caregivers')
             .update({
                 email: infoDraft.email,
@@ -282,6 +301,14 @@ export default function AdminCaregiverDetail() {
                 companion_pay_rate: infoDraft.companion_pay_rate ? parseFloat(infoDraft.companion_pay_rate) : null,
             })
             .eq('id', id)
+
+        // Stay in edit mode on failure so nothing the admin typed is lost.
+        if (error) {
+            console.error('Error saving employee info:', error)
+            toast.error(saveErrorMessage(error))
+            return
+        }
+
         setEditingInfo(false)
         await fetchAll()
         const changedFields = [...updatedInfoFields.current]
@@ -390,7 +417,7 @@ export default function AdminCaregiverDetail() {
             'independent_contractor_agreement', "direct_deposit_authorization", 'wotc_disclosure', 
             "reference_check", "job_description", "non_compete", 'contractor_agreement',
             'criminal_background_check', 'drug_test_policy', "new_hire_notification",
-            'employee_policy_manual',
+            'employee_policy_manual', 'fraud_waste_abuse',
         ]
 
         const bucket = generatedPdfTypes.includes(doc.document_type)
@@ -454,6 +481,7 @@ export default function AdminCaregiverDetail() {
         'drug_test_results': 'Drug Test Result',
         'oig_exclusion': 'OIG Exclusion Screening Result',
         'employee_policy_manual': 'Employee Policy Manual (Signed)',
+        "fraud_waste_abuse": "Fraud, Waste, & Abuse",
     }
 
     const handleUpload = async (documentType, file, expirationDate) => {
@@ -631,6 +659,22 @@ export default function AdminCaregiverDetail() {
         setResending(false);
     }
 
+    const handleResendWelcome = async () => {
+        setResending(true)
+        const { data, error } = await supabase.functions.invoke('admin-import-employees', {
+            body: { action: 'resend', caregiverId: id }
+        })
+        setResending(false)
+
+        if (error || !data?.success) {
+            const fallback = 'Could not send the invitation. Please try again.'
+            toast.error(error ? await functionError(error, fallback) : data?.error || fallback)
+            return
+        }
+        setCaregiver(prev => ({ ...prev, welcome_email_sent_at: data.welcomeEmailSentAt, link_expires_at: data.linkExpiresAt }))
+        toast.success('Invitation sent')
+    }
+
     const handleMarkReadyForPayroll = async () => {
         setMarkingPayroll(true);
         await supabase
@@ -773,6 +817,15 @@ export default function AdminCaregiverDetail() {
             return
         }
 
+        const { data: authDeleteData, error: authDeleteError } = await supabase.functions.invoke('admin-delete-caregiver-auth', {
+            body: { caregiverId: id }
+        })
+
+        if (authDeleteError || !authDeleteData?.success) {
+            setDeleteError(authDeleteData?.error || 'Could not delete this employee\'s sign-in account. Please try again.')
+            setDeleteLoading(false)
+            return
+        }
 
         const docFiles = documents
             .filter(d => !['i9_completed', 'w4_completed', 'w9_completed', 'nc4ez_completed'].includes(d.document_type))
@@ -801,6 +854,40 @@ export default function AdminCaregiverDetail() {
 
         navigate('/admin/employees')
     }
+    const closeResetPasswordDialog = () => {
+        setShowResetPasswordConfirm(false)
+        setResetPasswordResult(null)
+    }
+
+    const handleResetPassword = async () => {
+        setResetPasswordLoading(true)
+        setResetPasswordResult(null)
+
+        const { data, error } = await supabase.functions.invoke('admin-reset-caregiver-password', {
+            body: { caregiverId: id }
+        })
+
+        setResetPasswordLoading(false)
+
+        if (error || !data?.success) {
+            setResetPasswordResult({ success: false, message: data?.error || 'Could not reset this employee\'s sign-in. Please try again.' })
+            return
+        }
+
+        if (data.method === 'password_reset_email') {
+            setResetPasswordResult({ success: true, message: `We emailed ${caregiver.name} a link to choose a new password.` })
+            return
+        }
+
+        await fetchAll()
+        setResetPasswordResult({
+            success: true,
+            message: data.emailSent
+                ? `${caregiver.name}'s Google sign-in was removed. We emailed them a link to verify their email and sign in with Google again.`
+                : `${caregiver.name}'s Google sign-in was removed, but the email could not be sent. Use "Resend invite email" under Onboarding Link Management to send them their link.`,
+        })
+    }
+
     const handleCancelOnboarding = async () => {
         setCancelLoading(true)
         setCancelError(null)
@@ -847,9 +934,10 @@ export default function AdminCaregiverDetail() {
     }
     const isNurse = caregiver.role === 'nurse_prn' || caregiver.role === 'nurse_director'
     const isCancelled = caregiver.status === 'cancelled'
+    const isImported = caregiver.source === 'imported'
     const uploadableDocs = isNurse
-        ? ['driversLicense', 'carInsurance', 'tbTest', 'socialSecurityCard', 'badgePhoto', 'nursingLicense', 'bloodborne_certificate', 'certifications', 'criminal-background-results', 'nc-healthcare-personnel-check', 'resume', 'competency_skills_assessment', 'drug_test_results', 'oig_exclusion', 'reference_check']
-        : ['driversLicense', 'carInsurance', 'tbTest', 'socialSecurityCard', 'badgePhoto', 'bloodborne_certificate', 'certifications', 'criminal-background-results', 'nc-healthcare-personnel-check', 'resume', 'competency_skills_assessment', 'drug_test_results', 'oig_exclusion', 'reference_check']
+        ? ['driversLicense', 'carInsurance', 'tbTest', 'socialSecurityCard', 'badgePhoto', 'nursingLicense', 'bloodborne_certificate', 'certifications', 'criminal-background-results', 'nc-healthcare-personnel-check', 'resume', 'competency_skills_assessment', 'drug_test_results', 'oig_exclusion', 'reference_check', 'fraud_waste_abuse']
+        : ['driversLicense', 'carInsurance', 'tbTest', 'socialSecurityCard', 'badgePhoto', 'bloodborne_certificate', 'certifications', 'criminal-background-results', 'nc-healthcare-personnel-check', 'resume', 'competency_skills_assessment', 'drug_test_results', 'oig_exclusion', 'reference_check', 'fraud_waste_abuse']
     const adminSignableTypes = signableDocs.filter(d => !d.requiresSection2).flatMap(d => d.ids)
     const visibleDocuments = documents.filter(doc => {
         if (doc.document_type === 'w4_completed') {
@@ -880,13 +968,16 @@ export default function AdminCaregiverDetail() {
         const newToken = crypto.randomUUID()
         const newExpiry = new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString()
 
+        const updates = {
+            token: newToken,
+            link_expires_at: newExpiry,
+        }
+
+        if (caregiver.status === 'cancelled') updates.status = progress ? 'in_progress' : 'pending'
+
         await supabase
             .from('caregivers')
-            .update({
-                status: 'pending',
-                token: newToken,
-                link_expires_at: newExpiry,
-            })
+            .update(updates)
             .eq('id', id)
         await logAction('regenerated_link');
         await supabase.functions.invoke('send-invite-email', {
@@ -1147,9 +1238,8 @@ export default function AdminCaregiverDetail() {
                     <div className="space-y-4 pt-2">
                         <div className="space-y-1.5">
                             <Label htmlFor="reauth_password">Password</Label>
-                            <Input
+                            <PasswordInput
                                 id="reauth_password"
-                                type="password"
                                 value={reauthPassword}
                                 onChange={(e) => setReauthPassword(e.target.value)}
                                 onKeyDown={(e) => e.key === 'Enter' && handleReauth()}
@@ -1289,9 +1379,8 @@ export default function AdminCaregiverDetail() {
                     <div className="space-y-4 pt-2">
                         <div className="space-y-1.5">
                             <Label htmlFor="cancel_password">Enter your password to confirm</Label>
-                            <Input
+                            <PasswordInput
                                 id="cancel_password"
-                                type="password"
                                 value={cancelPassword}
                                 onChange={(e) => setCancelPassword(e.target.value)}
                                 onKeyDown={(e) => e.key === 'Enter' && handleCancelOnboarding()}
@@ -1323,6 +1412,41 @@ export default function AdminCaregiverDetail() {
                     </div>
                 </AlertDialogContent>
             </AlertDialog>
+            <AlertDialog open={showResetPasswordConfirm} onOpenChange={(open) => !open && closeResetPasswordDialog()}>
+                <AlertDialogContent className="max-w-sm">
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>Reset {caregiver?.name}'s password?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                            If they sign in with an email and password, we'll email them a link to choose a new password. If they signed in with Google, their Google sign-in will be removed and they'll get a link to verify their email and sign in again.
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <div className="space-y-4 pt-2">
+                        {resetPasswordResult && (
+                            <p className={`text-sm ${resetPasswordResult.success ? 'text-[#577C09]' : 'text-red-500'}`}>
+                                {resetPasswordResult.message}
+                            </p>
+                        )}
+                        <div className="flex flex-col sm:flex-row gap-3">
+                            {!resetPasswordResult?.success && (
+                                <Button
+                                    onClick={handleResetPassword}
+                                    disabled={resetPasswordLoading}
+                                    className="bg-red-500 hover:bg-red-600 text-white disabled:opacity-50 w-full sm:w-auto"
+                                >
+                                    {resetPasswordLoading ? 'Resetting...' : 'Reset password'}
+                                </Button>
+                            )}
+                            <Button
+                                variant="outline"
+                                onClick={closeResetPasswordDialog}
+                                className="w-full sm:w-auto"
+                            >
+                                {resetPasswordResult?.success ? 'Done' : 'Cancel'}
+                            </Button>
+                        </div>
+                    </div>
+                </AlertDialogContent>
+            </AlertDialog>
             <AlertDialog open={showDeleteConfirm} onOpenChange={setShowDeleteConfirm}>
                 <AlertDialogContent className="max-w-sm">
                     <AlertDialogHeader>
@@ -1334,9 +1458,8 @@ export default function AdminCaregiverDetail() {
                     <div className="space-y-4 pt-2">
                         <div className="space-y-1.5">
                             <Label htmlFor="delete_password">Enter your password to confirm</Label>
-                            <Input
+                            <PasswordInput
                                 id="delete_password"
-                                type="password"
                                 value={deletePassword}
                                 onChange={(e) => setDeletePassword(e.target.value)}
                                 onKeyDown={(e) => e.key === 'Enter' && handleDelete()}
@@ -1398,9 +1521,16 @@ export default function AdminCaregiverDetail() {
                         <p className="text-muted-foreground truncate">{caregiver.position_title}</p>
                     </div>
                 </div>
-                <div className='flex flex-row gap-2'>
-                    <span className={`text-sm font-medium px-3 py-1.5 rounded-full shrink-0 ${statusColor(caregiver.status)}`}>
-                        {statusLabel(caregiver.status)}
+                <div className='flex flex-row flex-wrap items-center gap-3'>
+                    <HowDoesThisWork article="employee-page" />
+                    {caregiver.status === 'completed' && (
+                        <Button variant="outline" size="sm" onClick={() => navigate(`/admin/broadcast?employee=${caregiver.id}`)}>
+                            <Mail className="w-4 h-4 mr-2" />
+                            Send message
+                        </Button>
+                    )}
+                    <span className={`text-sm font-medium px-3 py-1.5 rounded-full shrink-0 ${statusColor(caregiver.status, caregiver.source)}`}>
+                        {statusLabel(caregiver.status, caregiver.source)}
                     </span>
 
                 </div>
@@ -1445,12 +1575,12 @@ export default function AdminCaregiverDetail() {
                             </div>
                             <div>
                                 <p className="text-muted-foreground">Pay Rate</p>
-                                <p className="font-medium">${caregiver.pay_rate}/hr</p>
+                                <p className="font-medium">${formatPayRate(caregiver.pay_rate)}/hr</p>
                             </div>
                             {caregiver.companion_pay_rate && (
                                 <div>
                                     <p className="text-muted-foreground">Companion Pay Rate</p>
-                                    <p className="font-medium">${caregiver.companion_pay_rate}/hr</p>
+                                    <p className="font-medium">${formatPayRate(caregiver.companion_pay_rate)}/hr</p>
                                 </div>
                             )}
                         </div>
@@ -1624,7 +1754,10 @@ export default function AdminCaregiverDetail() {
                                 </div>
                             </div>
                         )}
-                        <h2 className="font-semibold mb-4">Documents</h2>
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                            <h2 className="font-semibold">Documents</h2>
+                            <HowDoesThisWork article="document-expiration" />
+                        </div>
 
                         <ExpirationDateDialog
                             open={Boolean(expirationDialog)}
@@ -1920,6 +2053,14 @@ export default function AdminCaregiverDetail() {
                                 Cancel onboarding
                             </button>
                         )}
+                        {caregiver.user_id && (
+                            <button
+                                onClick={() => setShowResetPasswordConfirm(true)}
+                                className="text-sm text-red-500 hover:text-red-600 hover:underline transition-colors"
+                            >
+                                Reset employee password
+                            </button>
+                        )}
                         <button
                             onClick={() => setShowDeleteConfirm(true)}
                             className="text-sm text-red-500 hover:text-red-600 hover:underline transition-colors"
@@ -1932,92 +2073,137 @@ export default function AdminCaregiverDetail() {
 
                 <div className="space-y-6">
 
-                    <div className="bg-white rounded-xl border border-border p-6">
-                        <h2 className="font-semibold mb-4">Onboarding Link Management</h2>
-                        {caregiver.token && new Date(caregiver.link_expires_at) > new Date() ? (
-                            <>
-                                <div className="flex items-start gap-3 flex-col">
+                    {isImported ? (
+                        <div className="bg-white rounded-xl border border-border p-6">
+                            <h2 className="font-semibold mb-4">Invitation</h2>
+                            {caregiver.user_id ? (
+                                <div className="flex items-center gap-2 text-sm text-[var(--primary-color)]">
+                                    <CheckCircle className="w-4 h-4 shrink-0" />
+                                    <span>Account created</span>
+                                </div>
+                            ) : (
+                                <div className="space-y-3">
+                                    <p className="text-sm text-muted-foreground">
+                                        {caregiver.welcome_email_sent_at
+                                            ? `Invitation sent ${new Date(caregiver.welcome_email_sent_at).toLocaleDateString('en-US', {
+                                                month: 'short', day: 'numeric', year: 'numeric',
+                                                hour: '2-digit', minute: '2-digit'
+                                            })}. They have not created an account yet.`
+                                            : 'No invitation has been sent yet.'}
+                                    </p>
+                                    {caregiver.link_expires_at && (
+                                        <p className={`text-xs ${new Date(caregiver.link_expires_at) < new Date() ? 'text-red-500' : 'text-muted-foreground'}`}>
+                                            {new Date(caregiver.link_expires_at) < new Date() ? 'The invitation link expired' : 'The invitation link expires'}{' '}
+                                            {new Date(caregiver.link_expires_at).toLocaleDateString('en-US', {
+                                                month: 'short', day: 'numeric', year: 'numeric',
+                                            })}.
+                                            {new Date(caregiver.link_expires_at) < new Date() && ' Send a new invitation.'}
+                                        </p>
+                                    )}
                                     <button
-                                        onClick={handleResendInvite}
+                                        onClick={handleResendWelcome}
                                         disabled={resending}
                                         className="flex items-center gap-2 text-sm text-[var(--primary-color)] hover:underline disabled:opacity-50"
                                     >
                                         {resending ? (
                                             <><Loader2 className="w-4 h-4 animate-spin" />Sending...</>
                                         ) : (
-                                            'Resend invite email'
+                                            caregiver.welcome_email_sent_at ? 'Resend invitation' : 'Send invitation'
                                         )}
                                     </button>
-                                    {caregiver.token && <button
-                                        onClick={openCaregiverView}
-                                        className='flex items-center gap-2 text-sm text-[var(--primary-color)] hover:underline'>
-                                        Open Caregiver View
-                                    </button>}
                                 </div>
-                                {caregiver.link_expires_at && (
-                                    <p className="text-xs text-muted-foreground mt-2">
-                                        Expires {new Date(caregiver.link_expires_at).toLocaleDateString('en-US', {
-                                            month: 'short', day: 'numeric', year: 'numeric',
-                                            hour: '2-digit', minute: '2-digit'
-                                        })}
-                                    </p>
-                                )}
-                            </>
-                        ) : (
-                            <div>
-                                <p className="text-sm text-muted-foreground mb-3">Link expired</p>
-                                <button
-                                    onClick={handleRegenerateLink}
-                                    className="flex items-center gap-2 text-sm text-[var(--primary-color)] hover:underline"
-                                    disabled={regenerating}
-                                >
-                                    {regenerating ? (
-                                        <>
-                                            <Loader2 className="w-4 h-4 animate-spin" />
-                                            Regenerating...
-                                        </>
-                                    ) : (
-                                        'Regenerate link'
-                                    )}
-                                </button>
-                            </div>
-                        )}
-                    </div>
-
-                    <div className="bg-white rounded-xl border border-border p-6">
-                        <h2 className="font-semibold mb-4">Onboarding Progress</h2>
-                        {progress ? (
-                            <div className="space-y-3">
-                                <div>
-                                    <p className="text-xs text-muted-foreground">Steps completed</p>
-                                    <p className="text-2xl font-bold">{progress.completed_steps?.length || 0}</p>
-                                </div>
-                                {caregiver.status === 'completed' ? (
-                                    <div className="flex items-center gap-2 text-[#577C09]">
-                                        <CheckCircle className="w-4 h-4" />
-                                        <p className="text-sm font-medium">Onboarding complete</p>
-                                    </div>
+                            )}
+                        </div>
+                    ) : (
+                        <>
+                            <div className="bg-white rounded-xl border border-border p-6">
+                                <h2 className="font-semibold mb-4">Onboarding Link Management</h2>
+                                {caregiver.token && new Date(caregiver.link_expires_at) > new Date() ? (
+                                    <>
+                                        <div className="flex items-start gap-3 flex-col">
+                                            <button
+                                                onClick={handleResendInvite}
+                                                disabled={resending}
+                                                className="flex items-center gap-2 text-sm text-[var(--primary-color)] hover:underline disabled:opacity-50"
+                                            >
+                                                {resending ? (
+                                                    <><Loader2 className="w-4 h-4 animate-spin" />Sending...</>
+                                                ) : (
+                                                    'Resend invite email'
+                                                )}
+                                            </button>
+                                            {caregiver.token && <button
+                                                onClick={openCaregiverView}
+                                                className='flex items-center gap-2 text-sm text-[var(--primary-color)] hover:underline'>
+                                                Open Caregiver View
+                                            </button>}
+                                        </div>
+                                        {caregiver.link_expires_at && (
+                                            <p className="text-xs text-muted-foreground mt-2">
+                                                Expires {new Date(caregiver.link_expires_at).toLocaleDateString('en-US', {
+                                                    month: 'short', day: 'numeric', year: 'numeric',
+                                                    hour: '2-digit', minute: '2-digit'
+                                                })}
+                                            </p>
+                                        )}
+                                    </>
                                 ) : (
                                     <div>
-                                        <p className="text-xs text-muted-foreground">Currently on step</p>
-                                        <p className="text-sm font-medium">{progress.active_step}</p>
+                                        <p className="text-sm text-muted-foreground mb-3">Link expired</p>
+                                        <button
+                                            onClick={handleRegenerateLink}
+                                            className="flex items-center gap-2 text-sm text-[var(--primary-color)] hover:underline"
+                                            disabled={regenerating}
+                                        >
+                                            {regenerating ? (
+                                                <>
+                                                    <Loader2 className="w-4 h-4 animate-spin" />
+                                                    Regenerating...
+                                                </>
+                                            ) : (
+                                                'Regenerate link'
+                                            )}
+                                        </button>
                                     </div>
                                 )}
-                                <div>
-                                    <p className="text-xs text-muted-foreground">Last saved</p>
-                                    <p className="text-sm font-medium">
-                                        {new Date(progress.last_saved).toLocaleDateString('en-US', {
-                                            month: 'short', day: 'numeric', year: 'numeric',
-                                            hour: '2-digit', minute: '2-digit'
-                                        })}
-                                    </p>
-                                </div>
                             </div>
-                        ) : (
-                            <p className="text-sm text-muted-foreground">Not started yet</p>
-                        )}
-                    </div>
-                    {progress && (
+
+                            <div className="bg-white rounded-xl border border-border p-6">
+                                <h2 className="font-semibold mb-4">Onboarding Progress</h2>
+                                {progress ? (
+                                    <div className="space-y-3">
+                                        <div>
+                                            <p className="text-xs text-muted-foreground">Steps completed</p>
+                                            <p className="text-2xl font-bold">{progress.completed_steps?.length || 0}</p>
+                                        </div>
+                                        {caregiver.status === 'completed' ? (
+                                            <div className="flex items-center gap-2 text-[#577C09]">
+                                                <CheckCircle className="w-4 h-4" />
+                                                <p className="text-sm font-medium">Onboarding complete</p>
+                                            </div>
+                                        ) : (
+                                            <div>
+                                                <p className="text-xs text-muted-foreground">Currently on step</p>
+                                                <p className="text-sm font-medium">{progress.active_step}</p>
+                                            </div>
+                                        )}
+                                        <div>
+                                            <p className="text-xs text-muted-foreground">Last saved</p>
+                                            <p className="text-sm font-medium">
+                                                {new Date(progress.last_saved).toLocaleDateString('en-US', {
+                                                    month: 'short', day: 'numeric', year: 'numeric',
+                                                    hour: '2-digit', minute: '2-digit'
+                                                })}
+                                            </p>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <p className="text-sm text-muted-foreground">Not started yet</p>
+                                )}
+                            </div>
+                        </>
+                    )}
+                    {progress && !isImported && (
                         <div className="bg-white rounded-xl border border-border p-6">
                             <div className="flex items-center justify-between mb-4">
                                 <h2 className="font-semibold">Manage Progress</h2>
@@ -2086,7 +2272,7 @@ export default function AdminCaregiverDetail() {
                         </div>
                     )}
 
-                    {caregiver.status === 'completed' && (
+                    {caregiver.status === 'completed' && !isImported && (
                         <div className="bg-white rounded-xl border border-border p-6">
                             <h2 className="font-semibold mb-4">Orientation Time & Pay</h2>
                             {timeLog ? (
@@ -2124,7 +2310,7 @@ export default function AdminCaregiverDetail() {
                         </div>
                     )}
 
-                    {caregiver.status === 'completed' && (
+                    {caregiver.status === 'completed' && !isImported && (
                         <div className="bg-white rounded-xl border border-border p-6">
                             <h2 className="font-semibold mb-4">Payroll Readiness</h2>
                             {caregiver.ready_for_payroll ? (
@@ -2159,34 +2345,40 @@ export default function AdminCaregiverDetail() {
                         </div>
                     )}
 
-                    <div className="bg-white rounded-xl border border-border p-6">
-                        <h2 className="font-semibold mb-4">New Hire Orientation Quiz Results</h2>
-                        {quizProgress && quizProgress.length > 0 ? (
-                            <div className="space-y-2">
-                                {quizProgress.map((section, index) => (
-                                    <div key={index} className="flex items-center justify-between gap-2 py-2 px-3 rounded-lg border border-border">
-                                        <div className="flex items-center gap-2 min-w-0">
-                                            {section.passedStatus
-                                                ? <CheckCircle className="w-4 h-4 text-[var(--primary-color)] shrink-0" />
-                                                : <div className="w-4 h-4 rounded-full border-2 border-muted-foreground shrink-0" />
-                                            }
-                                            <p className={`text-sm font-medium truncate ${section.passedStatus ? 'text-[var(--primary-color)]' : 'text-foreground'}`}>
-                                                {section.sectionTitle}
-                                            </p>
+                    {caregiver.status === 'completed' && (
+                        <AdminCaregiverTraining caregiverId={id} companyId={companyId} />
+                    )}
+
+                    {!isImported && (
+                        <div className="bg-white rounded-xl border border-border p-6">
+                            <h2 className="font-semibold mb-4">New Hire Orientation Quiz Results</h2>
+                            {quizProgress && quizProgress.length > 0 ? (
+                                <div className="space-y-2">
+                                    {quizProgress.map((section, index) => (
+                                        <div key={index} className="flex items-center justify-between gap-2 py-2 px-3 rounded-lg border border-border">
+                                            <div className="flex items-center gap-2 min-w-0">
+                                                {section.passedStatus
+                                                    ? <CheckCircle className="w-4 h-4 text-[var(--primary-color)] shrink-0" />
+                                                    : <div className="w-4 h-4 rounded-full border-2 border-muted-foreground shrink-0" />
+                                                }
+                                                <p className={`text-sm font-medium truncate ${section.passedStatus ? 'text-[var(--primary-color)]' : 'text-foreground'}`}>
+                                                    {section.sectionTitle}
+                                                </p>
+                                            </div>
+                                            <span className={`text-xs font-medium px-2.5 py-1 rounded-full shrink-0 ${section.passedStatus
+                                                ? 'bg-[var(--secondary-bg)] text-[var(--primary-color)]'
+                                                : 'bg-muted text-muted-foreground'
+                                                }`}>
+                                                {section.passedStatus ? 'Passed' : 'Not passed'}
+                                            </span>
                                         </div>
-                                        <span className={`text-xs font-medium px-2.5 py-1 rounded-full shrink-0 ${section.passedStatus
-                                            ? 'bg-[var(--secondary-bg)] text-[var(--primary-color)]'
-                                            : 'bg-muted text-muted-foreground'
-                                            }`}>
-                                            {section.passedStatus ? 'Passed' : 'Not passed'}
-                                        </span>
-                                    </div>
-                                ))}
-                            </div>
-                        ) : (
-                            <p className="text-sm text-muted-foreground">No quiz progress recorded yet</p>
-                        )}
-                    </div>
+                                    ))}
+                                </div>
+                            ) : (
+                                <p className="text-sm text-muted-foreground">No quiz progress recorded yet</p>
+                            )}
+                        </div>
+                    )}
                 </div>
             </div>
         </div>
