@@ -1,14 +1,30 @@
 # Changelog
 
-## Unreleased
-- Added Reports: admins choose employees and download an Excel (.xlsx) or CSV roster, a document compliance report (expiration dates and days until expiry, most urgent first) or full employee details, without sensitive information such as social security numbers or banking details
-- Employees now verify their identity with an emailed 6-digit code (valid for 5 minutes) before creating an account from their onboarding link
-- Admins can reset an employee's password from the employee page: password accounts get a reset email, Google accounts are unlinked and the employee verifies and signs in with Google again
-- Employees can sign up and sign in with Google, in addition to email and password
+## 3.0.0 - 2026-11-30
 - Added Training: trainings made of slides (title, text, image, embedded video) and a scored quiz, managed in Studio and by company admins
 - Added a My Profile page and a My Training page for employees, with Not Started, In Progress, Passed, Due Soon and Overdue markers
-- Employees get a prompt to continue to their profile about 30 seconds after finishing onboarding
 - Admins can mark training complete (or reset it) for an employee from the employee page
+- Employees get a prompt to continue to their profile about 30 seconds after finishing onboarding
+- Added Reports: admins choose employees and download an Excel (.xlsx) or CSV roster, a document compliance report (expiration dates and days until expiry, most urgent first) or full employee details, without sensitive information such as social security numbers or banking details
+- Added employee import: admins can bulk-add already-onboarded employees from a CSV file; imported employees skip onboarding, get the same documents, training and profile features, and are emailed a link to set up their account
+- Added billing: company admins subscribe and manage their plan through Stripe from a new Billing page, and admin pages require an active subscription
+- Added pricing to the landing page, plus Terms of Service, Privacy Policy and Refund & Cancellation pages
+- Employees can sign up and sign in with Google, in addition to email and password
+- Employees now verify their identity with an emailed 6-digit code (valid for 5 minutes) before creating an account from their onboarding link
+- Employees can reset their own password from a new Forgot Password page
+- Admins can reset an employee's password from the employee page: password accounts get a reset email, Google accounts are unlinked and the employee verifies and signs in with Google again
+- Employees who belong to more than one company now choose which company to continue with after signing in
+- Passwords now must be at least 12 characters and meet security requirements, shown as a checklist while typing
+- Added support for the Fraud, Waste, & Abuse document type
+- Emails are now sent from the rsonboard.com domain
+- Sign-in screens now share one consistent design, and the Help button, error dialog, 404 and public Help pages use the RSOnboard navy
+- Pay rates now always show two decimals ($XX.YY) on the employee page, offer letter and emails
+- Fixed company colors and logo briefly showing the default before loading on page refresh
+- Fixed deleting an employee not removing their sign-in account
+- Fixed an employee's status not being set correctly after regenerating their onboarding link
+- Fixed saving an employee's profile appearing to succeed when it failed (for example, a duplicate email); an error is now shown
+- Fixed the Help page Back link needing extra clicks after choosing a topic
+- Fixed training buttons overflowing the page on mobile
 
 ## 2.4.1 - 2026-11-05
 - Added FAQ & How-To Guides for both admins and employees/caregivers
