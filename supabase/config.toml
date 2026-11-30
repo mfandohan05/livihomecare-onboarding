@@ -667,6 +667,10 @@ enabled = true
 verify_jwt = false
 entrypoint = "./functions/stripe-webhook/index.ts"
 
+[functions.send-broadcast]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/send-broadcast/index.ts"
 [functions.studio]
 enabled = true
 verify_jwt = true
