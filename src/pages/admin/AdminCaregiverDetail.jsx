@@ -280,8 +280,15 @@ export default function AdminCaregiverDetail() {
         fetchRoleSteps()
     }, [companyId, caregiver?.role])
 
+    const saveErrorMessage = (error) => {
+        if (error.code !== '23505') return 'Could not save the changes. Please try again.'
+        if (/email/i.test(error.message)) return 'Another employee already uses this email address.'
+        if (/employee_id/i.test(error.message)) return 'Another employee already has this employee ID.'
+        return 'These details match another employee, so the changes were not saved.'
+    }
+
     const handleSaveInfo = async () => {
-        await supabase
+        const { error } = await supabase
             .from('caregivers')
             .update({
                 email: infoDraft.email,
@@ -294,6 +301,14 @@ export default function AdminCaregiverDetail() {
                 companion_pay_rate: infoDraft.companion_pay_rate ? parseFloat(infoDraft.companion_pay_rate) : null,
             })
             .eq('id', id)
+
+        // Stay in edit mode on failure so nothing the admin typed is lost.
+        if (error) {
+            console.error('Error saving employee info:', error)
+            toast.error(saveErrorMessage(error))
+            return
+        }
+
         setEditingInfo(false)
         await fetchAll()
         const changedFields = [...updatedInfoFields.current]
