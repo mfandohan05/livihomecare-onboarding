@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '@/lib/supabase'
-import { getMyCaregiver, usesGoogleSignIn } from '@/lib/caregiver'
+import { getMyCaregiver, usesGoogleSignIn, clearActiveCompany, getMyCaregiverContext } from '@/lib/caregiver'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { PasswordInput } from '@/components/ui/password-input'
 import LoginShell from '@/components/auth/LoginShell'
 import SsoButtons, { OrDivider } from '@/components/onboarding/SsoButtons'
@@ -13,7 +15,6 @@ export default function CaregiverSignIn() {
     const [password, setPassword] = useState('')
     const [loading, setLoading] = useState(false)
     const [error, setError] = useState(null)
-    const [notice, setNotice] = useState(null)
 
     useEffect(() => {
         if (!searchParams.has('sso')) return
@@ -24,8 +25,14 @@ export default function CaregiverSignIn() {
             if (!session || cancelled) return
 
             setLoading(true)
-            const caregiver = await getMyCaregiver()
+            clearActiveCompany()
+            const { caregiver, companies } = await getMyCaregiverContext()
             if (cancelled) return
+
+            if (companies.length > 1) {
+                navigate('/choose-company', { replace: true })
+                return
+            }
 
             if (!caregiver) {
                 await supabase.auth.signOut()
@@ -45,21 +52,23 @@ export default function CaregiverSignIn() {
         e.preventDefault()
         setLoading(true)
         setError(null)
-        setNotice(null)
 
         const { error: signInError } = await supabase.auth.signInWithPassword({ email, password })
         if (signInError) {
             const googleUser = await usesGoogleSignIn(email)
             setError(googleUser
-                ? 'It looks like you signed up with Google. Please sign in again using Google.'
+                ? 'It looks like you signed up with Google. Sign in with Google above, or choose "Forgot password?" to set a password.'
                 : 'Invalid email or password')
             setLoading(false)
             return
         }
 
-        // The record is derived server-side from this session — nothing about
-        // which caregiver to load is ever supplied by the client.
-        const caregiver = await getMyCaregiver()
+        clearActiveCompany()
+        const { caregiver, companies } = await getMyCaregiverContext()
+        if (companies.length > 1) {
+            navigate('/choose-company', { replace: true })
+            return
+        }
         if (!caregiver) {
             await supabase.auth.signOut()
             setError('No employee onboarding is linked to this account.')
@@ -68,21 +77,6 @@ export default function CaregiverSignIn() {
         }
 
         navigate(caregiver.status === 'completed' ? '/my-profile' : '/onboard', { replace: true })
-    }
-
-    const handleForgotPassword = async () => {
-        setError(null)
-        setNotice(null)
-        if (!email) {
-            setError('Enter your email above, then choose "Forgot password?".')
-            return
-        }
-
-        await supabase.auth.resetPasswordForEmail(email, {
-            redirectTo: `${window.location.origin}/reset-password`,
-        })
-        // Same message whether or not the address has an account.
-        setNotice('If an account exists for that email, we sent a link to reset your password.')
     }
 
     return (
@@ -136,7 +130,7 @@ export default function CaregiverSignIn() {
                     className="mx-auto block text-sm font-medium text-[var(--lr-text-2)] hover:text-[var(--lr-navy)]"
                 >
                     Forgot password?
-                </button>
+                </Link>
             </form>
         </LoginShell>
     )
