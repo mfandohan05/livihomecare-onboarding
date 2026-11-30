@@ -1,37 +1,47 @@
 import { useState } from 'react'
 import { supabase } from '@/lib/supabase'
-import { createCaregiverAccount } from '@/lib/caregiver'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import AuthCard from './AuthCard'
+import { createCaregiverAccount, clearVerificationProof, markSsoIntent, clearSsoIntent } from '@/lib/caregiver'
+import { PasswordInput } from '@/components/ui/password-input'
+import LoginShell from '@/components/auth/LoginShell'
+import { MAX_PASSWORD_LENGTH, meetsPasswordRules } from '@/lib/passwordPolicy'
+import PasswordRequirements from './PasswordRequirements'
+import SsoButtons, { OrDivider } from './SsoButtons'
 
-const MIN_PASSWORD_LENGTH = 8
-
-export default function CreateAccountForm({ token, name, email, onCreated, onExistingAccount }) {
+export default function CreateAccountForm({ token, proof, firstName, maskedEmail, imported, initialError, onCreated, onExistingAccount, onVerificationExpired }) {
     const [password, setPassword] = useState('')
     const [confirm, setConfirm] = useState('')
     const [loading, setLoading] = useState(false)
-    const [error, setError] = useState(null)
+    const [error, setError] = useState(initialError || null)
+    const [confirmError, setConfirmError] = useState(null)
+
+    const clearErrors = () => {
+        setError(null)
+        setConfirmError(null)
+    }
 
     const handleSubmit = async (e) => {
         e.preventDefault()
-        setError(null)
+        clearErrors()
 
-        if (password.length < MIN_PASSWORD_LENGTH) {
-            setError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`)
+        if (!meetsPasswordRules(password)) {
+            setError('Please meet all of the password requirements.')
             return
         }
         if (password !== confirm) {
-            setError('Passwords do not match.')
+            setConfirmError('Passwords do not match.')
             return
         }
 
         setLoading(true)
-        const result = await createCaregiverAccount(token, password)
+        const result = await createCaregiverAccount(token, password, proof)
 
         if (!result?.success) {
             setLoading(false)
+            if (result?.verificationRequired) {
+                clearVerificationProof(token)
+                onVerificationExpired()
+                return
+            }
             if (result?.alreadyExists) {
                 onExistingAccount()
                 return
@@ -40,7 +50,7 @@ export default function CreateAccountForm({ token, name, email, onCreated, onExi
             return
         }
 
-        const { error: signInError } = await supabase.auth.signInWithPassword({ email, password })
+        const { error: signInError } = await supabase.auth.signInWithPassword({ email: result.email, password })
         if (signInError) {
             setLoading(false)
             setError('Your account was created, but we could not sign you in. Please use the sign in page.')
@@ -51,51 +61,79 @@ export default function CreateAccountForm({ token, name, email, onCreated, onExi
     }
 
     return (
-        <AuthCard
-            title={name ? `Welcome, ${name.split(' ')[0]}` : 'Welcome'}
-            subtitle="Create your account to begin onboarding. You'll use it to sign back in any time."
+        <LoginShell
+            backTo={null}
+            title={firstName ? `Welcome, ${firstName}` : 'Welcome'}
+            subtitle={imported
+                ? "Create your account to manage your profile, documents and trainings. You'll use it to sign back in any time."
+                : "Create your account to begin onboarding. You'll use it to sign back in any time."}
         >
-            <form onSubmit={handleSubmit} className="space-y-4">
-                <div className="space-y-1.5">
-                    <Label htmlFor="email">Email</Label>
-                    <Input id="email" type="email" value={email} disabled readOnly />
+            <SsoButtons
+                redirectTo={`${window.location.origin}/onboard/${token}`}
+                disabled={loading}
+                onStart={() => markSsoIntent(token)}
+                onError={(message) => {
+                    clearSsoIntent(token)
+                    setError(message)
+                }}
+            />
+            <div className="my-5">
+                <OrDivider />
+            </div>
+            <form onSubmit={handleSubmit} className="space-y-5">
+                <div>
+                    <label htmlFor="email" className="text-sm font-semibold text-[var(--lr-navy)]">Email</label>
+                    <input id="email" type="text" value={maskedEmail} disabled readOnly className="lr-input" />
                 </div>
-                <div className="space-y-1.5">
-                    <Label htmlFor="password">Password</Label>
-                    <Input
+                <div>
+                    <label htmlFor="password" className="text-sm font-semibold text-[var(--lr-navy)]">Password</label>
+                    <PasswordInput
+                        as="input"
                         id="password"
-                        type="password"
                         autoComplete="new-password"
+                        maxLength={MAX_PASSWORD_LENGTH}
                         value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder={`At least ${MIN_PASSWORD_LENGTH} characters`}
-                        className="focus-visible:border-[#08265D] focus-visible:ring-[#08265D]/40"
+                        onChange={(e) => {
+                            setPassword(e.target.value)
+                            clearErrors()
+                        }}
+                        placeholder="Enter your password"
+                        className="lr-input"
                         required
                     />
+                    <div className="pt-3">
+                        <PasswordRequirements password={password} />
+                    </div>
                 </div>
-                <div className="space-y-1.5">
-                    <Label htmlFor="confirm">Confirm password</Label>
-                    <Input
+                <div>
+                    <label htmlFor="confirm" className="text-sm font-semibold text-[var(--lr-navy)]">Confirm password</label>
+                    <PasswordInput
+                        as="input"
                         id="confirm"
-                        type="password"
                         autoComplete="new-password"
+                        maxLength={MAX_PASSWORD_LENGTH}
                         value={confirm}
-                        onChange={(e) => setConfirm(e.target.value)}
-                        className="focus-visible:border-[#08265D] focus-visible:ring-[#08265D]/40"
+                        onChange={(e) => {
+                            setConfirm(e.target.value)
+                            clearErrors()
+                        }}
+                        placeholder="Re-enter your password"
+                        className="lr-input"
+                        aria-invalid={!!confirmError}
+                        aria-describedby={confirmError ? 'confirm-error' : undefined}
                         required
                     />
+                    {confirmError && (
+                        <p id="confirm-error" className="lr-error">{confirmError}</p>
+                    )}
                 </div>
 
-                {error && <p className="text-sm text-red-500">{error}</p>}
+                {error && <p role="alert" className="lr-error">{error}</p>}
 
-                <Button
-                    type="submit"
-                    disabled={loading}
-                    className="w-full bg-[#0A2E73] hover:bg-[#14449C] text-white focus-visible:ring-[#08265D]/40"
-                >
+                <button type="submit" disabled={loading} className="lr-btn lr-btn-primary w-full">
                     {loading ? 'Creating account...' : 'Create account & continue'}
-                </Button>
+                </button>
             </form>
-        </AuthCard>
+        </LoginShell>
     )
 }

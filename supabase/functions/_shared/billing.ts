@@ -31,7 +31,7 @@ export async function requireSuperadmin(req: Request): Promise<AdminContext> {
 export async function getBillingRow(ctx: AdminContext) {
   const { data, error } = await ctx.supabase
     .from('company_data')
-    .select('company_id, company_name, support_email, stripe_customer_id, stripe_subscription_id, subscription_status, subscription_current_period_end')
+    .select('company_id, company_name, support_email, stripe_customer_id, stripe_subscription_id, stripe_price_id, subscription_status, subscription_current_period_end')
     .eq('company_id', ctx.companyId)
     .maybeSingle()
   if (error || !data) throw new Error('Company not found')

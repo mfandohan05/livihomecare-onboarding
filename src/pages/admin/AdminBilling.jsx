@@ -33,7 +33,8 @@ const formatDate = (iso) => {
 export default function AdminBilling() {
     const navigate = useNavigate()
     const [searchParams, setSearchParams] = useSearchParams()
-    const { companyName } = useCompany()
+    const { companyName, refreshSubscription } = useCompany()
+    const [isOwner, setIsOwner] = useState(true)
     const [checkingRole, setCheckingRole] = useState(true)
     const [loading, setLoading] = useState(true)
     const [billing, setBilling] = useState(null)
@@ -62,8 +63,8 @@ export default function AdminBilling() {
                 .single()
 
             if (data?.role !== 'superadmin') {
-                navigate('/admin/dashboard')
-                return
+                setIsOwner(false)
+                setLoading(false)
             }
             setCheckingRole(false)
         }
@@ -71,7 +72,7 @@ export default function AdminBilling() {
     }, [navigate])
 
     useEffect(() => {
-        if (checkingRole) return
+        if (checkingRole || !isOwner) return
 
         const checkout = searchParams.get('checkout')
         let cancelled = false
@@ -88,20 +89,26 @@ export default function AdminBilling() {
                 setSearchParams({}, { replace: true })
                 if (data?.status === 'active' || data?.status === 'trialing') {
                     toast.success('Subscription started')
+                    await refreshSubscription()
+                    navigate('/admin/dashboard', { replace: true })
                     return
                 }
                 toast.success('Payment received. Confirming your subscription...')
                 for (let i = 0; i < 6 && !cancelled; i++) {
                     await new Promise((r) => setTimeout(r, 2000))
                     const next = await loadStatus()
-                    if (next?.status === 'active' || next?.status === 'trialing') break
+                    if (next?.status === 'active' || next?.status === 'trialing') {
+                        await refreshSubscription()
+                        navigate('/admin/dashboard', { replace: true })
+                        break
+                    }
                 }
             }
         }
         run()
 
         return () => { cancelled = true }
-    }, [checkingRole])
+    }, [checkingRole, isOwner])
 
     const goToStripe = async (functionName, errorMessage) => {
         setWorking(true)
@@ -115,6 +122,20 @@ export default function AdminBilling() {
     }
 
     if (checkingRole) return null
+
+    if (!isOwner) {
+        return (
+            <div className="space-y-6">
+                <div>
+                    <h1 className="text-2xl font-semibold">Subscription required</h1>
+                    <p className="text-sm text-muted-foreground mt-1">{companyName || 'Your organization'} does not have an active subscription.</p>
+                </div>
+                <div className="bg-white border border-border rounded-xl p-6 max-w-2xl">
+                    <p className="text-sm">Ask your organization's account owner (the superadmin) to sign in and subscribe. Access is restored as soon as the subscription is active.</p>
+                </div>
+            </div>
+        )
+    }
 
     const status = billing?.status || 'none'
     const isSubscribed = status === 'active' || status === 'trialing' || status === 'past_due' || status === 'unpaid'
@@ -133,8 +154,8 @@ export default function AdminBilling() {
                         <CreditCard className="w-5 h-5" />
                     </div>
                     <div className="flex-1 min-w-0">
-                        <p className="font-medium">Basic subscription</p>
-                        <p className="text-sm text-muted-foreground">$10.00 / month</p>
+                        <p className="font-medium">RSOnboard subscription</p>
+                        <p className="text-sm text-muted-foreground">Billed monthly. Pricing is set for your organization.</p>
                     </div>
                     {loading ? (
                         <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
@@ -177,6 +198,10 @@ export default function AdminBilling() {
                             </Button>
                         )}
                     </div>
+                )}
+
+                {!loading && status !== 'active' && status !== 'trialing' && (
+                    <p className="text-sm text-muted-foreground">Your admin tools are locked until your subscription is active. Everything unlocks as soon as payment is confirmed.</p>
                 )}
 
                 <p className="text-xs text-muted-foreground">Payments are processed by Stripe. Invoices, receipts, payment methods and cancellation are managed on Stripe's secure pages.</p>

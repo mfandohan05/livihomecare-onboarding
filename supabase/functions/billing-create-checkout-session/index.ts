@@ -5,10 +5,9 @@ Deno.serve(async (req) => {
 
   try {
     const ctx = await requireSuperadmin(req)
-    const priceId = Deno.env.get('STRIPE_PRICE_ID')
-    if (!priceId) throw new Error('Billing is not configured')
-
     const row = await getBillingRow(ctx)
+    const priceId = row.stripe_price_id || Deno.env.get('STRIPE_PRICE_ID')
+    if (!priceId) throw new Error('Billing is not configured')
     if (row.subscription_status === 'active' || row.subscription_status === 'trialing') {
       throw new Error('This company already has an active subscription')
     }
