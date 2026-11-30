@@ -1,5 +1,6 @@
 import { requireCaregiverAccess } from '../_shared/caregiverAccess.ts'
 import { escapeHtml, firstName } from '../_shared/caregiverVerification.ts'
+import { generateRecoveryLink, sendPasswordResetEmail } from '../_shared/passwordResetEmail.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -73,11 +74,14 @@ Deno.serve(async (req) => {
     }
 
     if (!usesGoogle) {
-      const { error: resetError } = await supabase.auth.resetPasswordForEmail(authUser.email!, {
-        redirectTo: `https://${PORTAL_DOMAIN}/reset-password`,
+      const recovery = await generateRecoveryLink(supabase, authUser.email!)
+      const sent = recovery && await sendPasswordResetEmail({
+        to: authUser.email!,
+        link: recovery.link,
+        name: caregiver.name,
+        googleOnly: false,
       })
-      if (resetError) {
-        console.error('resetPasswordForEmail failed:', resetError)
+      if (!sent) {
         return json({ success: false, error: 'Could not send the password reset email. Please try again.' })
       }
 
@@ -110,7 +114,15 @@ Deno.serve(async (req) => {
       return json({ success: false, error: 'Could not reset this employee\'s sign-in. Please try again.' })
     }
 
-    const { error: deleteError } = await supabase.auth.admin.deleteUser(caregiver.user_id)
+    const { data: otherLinks } = await supabase
+      .from('caregivers')
+      .select('id')
+      .eq('user_id', caregiver.user_id)
+      .limit(1)
+
+    const { error: deleteError } = otherLinks?.length
+      ? { error: null }
+      : await supabase.auth.admin.deleteUser(caregiver.user_id)
     if (deleteError) {
       console.error('deleteUser failed:', deleteError)
       await supabase.from('caregivers').update({ user_id: caregiver.user_id }).eq('id', caregiver.id)

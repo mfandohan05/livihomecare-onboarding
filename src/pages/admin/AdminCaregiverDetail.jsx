@@ -103,6 +103,7 @@ const docLabel = (type) => {
         oig_exclusion: "OIG Exclusion Screening Result",
         drug_test_results: "Drug Test Result",
         employee_policy_manual: "Employee Policy Manual (Signed)",
+        fraud_waste_abuse: "Fraud, Waste, & Abuse",
     }
     return labels[type] || type
 }
@@ -138,7 +139,7 @@ const DOCUMENT_CATEGORIES = [
             'criminal_background_check', 'criminal_background_check_signed',
             'new_hire_notification', 'new_hire_notification_signed',
             'pre_employment_orientation', 'orientation_checklist_signed',
-            'wotc_disclosure', 'direct_deposit_authorization', 'contractor_agreement',
+            'wotc_disclosure', 'direct_deposit_authorization', 'contractor_agreement', 'fraud_waste_abuse',
         ],
     },
 ]
@@ -279,8 +280,15 @@ export default function AdminCaregiverDetail() {
         fetchRoleSteps()
     }, [companyId, caregiver?.role])
 
+    const saveErrorMessage = (error) => {
+        if (error.code !== '23505') return 'Could not save the changes. Please try again.'
+        if (/email/i.test(error.message)) return 'Another employee already uses this email address.'
+        if (/employee_id/i.test(error.message)) return 'Another employee already has this employee ID.'
+        return 'These details match another employee, so the changes were not saved.'
+    }
+
     const handleSaveInfo = async () => {
-        await supabase
+        const { error } = await supabase
             .from('caregivers')
             .update({
                 email: infoDraft.email,
@@ -293,6 +301,14 @@ export default function AdminCaregiverDetail() {
                 companion_pay_rate: infoDraft.companion_pay_rate ? parseFloat(infoDraft.companion_pay_rate) : null,
             })
             .eq('id', id)
+
+        // Stay in edit mode on failure so nothing the admin typed is lost.
+        if (error) {
+            console.error('Error saving employee info:', error)
+            toast.error(saveErrorMessage(error))
+            return
+        }
+
         setEditingInfo(false)
         await fetchAll()
         const changedFields = [...updatedInfoFields.current]
@@ -401,7 +417,7 @@ export default function AdminCaregiverDetail() {
             'independent_contractor_agreement', "direct_deposit_authorization", 'wotc_disclosure', 
             "reference_check", "job_description", "non_compete", 'contractor_agreement',
             'criminal_background_check', 'drug_test_policy', "new_hire_notification",
-            'employee_policy_manual',
+            'employee_policy_manual', 'fraud_waste_abuse',
         ]
 
         const bucket = generatedPdfTypes.includes(doc.document_type)
@@ -465,6 +481,7 @@ export default function AdminCaregiverDetail() {
         'drug_test_results': 'Drug Test Result',
         'oig_exclusion': 'OIG Exclusion Screening Result',
         'employee_policy_manual': 'Employee Policy Manual (Signed)',
+        "fraud_waste_abuse": "Fraud, Waste, & Abuse",
     }
 
     const handleUpload = async (documentType, file, expirationDate) => {
@@ -800,6 +817,15 @@ export default function AdminCaregiverDetail() {
             return
         }
 
+        const { data: authDeleteData, error: authDeleteError } = await supabase.functions.invoke('admin-delete-caregiver-auth', {
+            body: { caregiverId: id }
+        })
+
+        if (authDeleteError || !authDeleteData?.success) {
+            setDeleteError(authDeleteData?.error || 'Could not delete this employee\'s sign-in account. Please try again.')
+            setDeleteLoading(false)
+            return
+        }
 
         const docFiles = documents
             .filter(d => !['i9_completed', 'w4_completed', 'w9_completed', 'nc4ez_completed'].includes(d.document_type))
@@ -910,8 +936,8 @@ export default function AdminCaregiverDetail() {
     const isCancelled = caregiver.status === 'cancelled'
     const isImported = caregiver.source === 'imported'
     const uploadableDocs = isNurse
-        ? ['driversLicense', 'carInsurance', 'tbTest', 'socialSecurityCard', 'badgePhoto', 'nursingLicense', 'bloodborne_certificate', 'certifications', 'criminal-background-results', 'nc-healthcare-personnel-check', 'resume', 'competency_skills_assessment', 'drug_test_results', 'oig_exclusion', 'reference_check']
-        : ['driversLicense', 'carInsurance', 'tbTest', 'socialSecurityCard', 'badgePhoto', 'bloodborne_certificate', 'certifications', 'criminal-background-results', 'nc-healthcare-personnel-check', 'resume', 'competency_skills_assessment', 'drug_test_results', 'oig_exclusion', 'reference_check']
+        ? ['driversLicense', 'carInsurance', 'tbTest', 'socialSecurityCard', 'badgePhoto', 'nursingLicense', 'bloodborne_certificate', 'certifications', 'criminal-background-results', 'nc-healthcare-personnel-check', 'resume', 'competency_skills_assessment', 'drug_test_results', 'oig_exclusion', 'reference_check', 'fraud_waste_abuse']
+        : ['driversLicense', 'carInsurance', 'tbTest', 'socialSecurityCard', 'badgePhoto', 'bloodborne_certificate', 'certifications', 'criminal-background-results', 'nc-healthcare-personnel-check', 'resume', 'competency_skills_assessment', 'drug_test_results', 'oig_exclusion', 'reference_check', 'fraud_waste_abuse']
     const adminSignableTypes = signableDocs.filter(d => !d.requiresSection2).flatMap(d => d.ids)
     const visibleDocuments = documents.filter(doc => {
         if (doc.document_type === 'w4_completed') {

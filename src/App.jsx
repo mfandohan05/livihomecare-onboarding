@@ -6,8 +6,10 @@ import TermsOfService from './pages/legal/TermsOfService'
 import NotFound from './pages/NotFound'
 import OnboardingGate from './pages/onboarding/OnboardingGate'
 import CaregiverSignIn from './pages/onboarding/CaregiverSignIn'
+import ChooseCompany from './pages/onboarding/ChooseCompany'
 import MyDocuments from './pages/onboarding/MyDocuments'
 import ResetPassword from './pages/onboarding/ResetPassword'
+import ForgotPassword from './pages/onboarding/ForgotPassword'
 import CaregiverLayout from './components/help/CaregiverLayout'
 import CaregiverFaq from './pages/help/CaregiverFaq'
 import AdminLogin from './pages/admin/AdminLogin';
@@ -79,7 +81,7 @@ function StudioLayoutWrapper() {
 
 // Public pages only: start at the top when moving between them (e.g. landing page -> /login).
 // App routes (/admin, /studio, /onboard) are left alone, and same-page #anchors don't change pathname.
-const PUBLIC_PATHS = ['/', '/login', '/admin/login', '/privacy', '/terms', '/refund-cancellation']
+const PUBLIC_PATHS = ['/', '/login', '/admin/login', '/sign-in', '/studio/login', '/privacy', '/terms', '/refund-cancellation']
 function ScrollToTopOnPublicNav() {
     const { pathname } = useLocation()
     useEffect(() => {
@@ -107,12 +109,14 @@ function App() {
                     <Route path='/onboard' element={<OnboardingGate />} />
                     <Route path='/onboard/:token' element={<OnboardingGate />} />
                     <Route path='/sign-in' element={<CaregiverSignIn />} />
+                    <Route path='/choose-company' element={<ChooseCompany />} />
                     <Route element={<CaregiverShell />}>
                         <Route path='/my-documents' element={<MyDocuments />} />
                         <Route path='/my-profile' element={<MyProfile />} />
                         <Route path='/my-training' element={<MyTraining />} />
                         <Route path='/my-training/:trainingId' element={<TrainingPlayer />} />
                     </Route>
+                    <Route path='/forgot-password' element={<ForgotPassword />} />
                     <Route path='/reset-password' element={<ResetPassword />} />
                 </Route>
                 <Route path='/admin/login' element={<AdminLogin />} />

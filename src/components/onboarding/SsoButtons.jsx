@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { signInWithSso } from '@/lib/caregiver'
 import { Button } from '@/components/ui/button'
 
-function GoogleIcon() {
+export function GoogleIcon() {
     return (
         <svg viewBox="0 0 24 24" className="size-4" aria-hidden="true">
             <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.27-4.74 3.27-8.1z" />
@@ -33,7 +33,7 @@ export default function SsoButtons({ redirectTo, disabled, onError, onStart }) {
                 variant="outline"
                 disabled={disabled || !!pending}
                 onClick={() => handleClick('google')}
-                className="w-full h-10 gap-2"
+                className="h-12 w-full gap-2 rounded-full border-[#677fa5] bg-white text-base font-semibold text-[var(--lr-navy)] hover:border-[var(--lr-navy)] hover:bg-[var(--lr-navy-tint)] hover:text-[var(--lr-navy)]"
             >
                 <GoogleIcon />
                 {pending === 'google' ? 'Redirecting...' : 'Continue with Google'}
@@ -45,9 +45,9 @@ export default function SsoButtons({ redirectTo, disabled, onError, onStart }) {
 export function OrDivider() {
     return (
         <div className="flex items-center gap-3 py-1">
-            <div className="h-px flex-1 bg-border" />
-            <span className="text-xs text-muted-foreground">or</span>
-            <div className="h-px flex-1 bg-border" />
+            <div className="h-px flex-1 bg-[var(--lr-line)]" />
+            <span className="text-xs text-[var(--lr-text-2)]">or</span>
+            <div className="h-px flex-1 bg-[var(--lr-line)]" />
         </div>
     )
 }
