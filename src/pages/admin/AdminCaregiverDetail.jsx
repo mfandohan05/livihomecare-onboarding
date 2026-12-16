@@ -104,6 +104,7 @@ const docLabel = (type) => {
         drug_test_results: "Drug Test Result",
         employee_policy_manual: "Employee Policy Manual (Signed)",
         fraud_waste_abuse: "Fraud, Waste, & Abuse",
+        employee_exit_sheet: "Employee Exit Sheets",
     }
     return labels[type] || type
 }
@@ -302,7 +303,6 @@ export default function AdminCaregiverDetail() {
             })
             .eq('id', id)
 
-        // Stay in edit mode on failure so nothing the admin typed is lost.
         if (error) {
             console.error('Error saving employee info:', error)
             toast.error(saveErrorMessage(error))
@@ -417,7 +417,7 @@ export default function AdminCaregiverDetail() {
             'independent_contractor_agreement', "direct_deposit_authorization", 'wotc_disclosure', 
             "reference_check", "job_description", "non_compete", 'contractor_agreement',
             'criminal_background_check', 'drug_test_policy', "new_hire_notification",
-            'employee_policy_manual', 'fraud_waste_abuse',
+            'employee_policy_manual', 'fraud_waste_abuse'
         ]
 
         const bucket = generatedPdfTypes.includes(doc.document_type)
@@ -482,6 +482,7 @@ export default function AdminCaregiverDetail() {
         'oig_exclusion': 'OIG Exclusion Screening Result',
         'employee_policy_manual': 'Employee Policy Manual (Signed)',
         "fraud_waste_abuse": "Fraud, Waste, & Abuse",
+        "employee_exit_sheet": "Employee Exit Sheets",
     }
 
     const handleUpload = async (documentType, file, expirationDate) => {
@@ -936,8 +937,8 @@ export default function AdminCaregiverDetail() {
     const isCancelled = caregiver.status === 'cancelled'
     const isImported = caregiver.source === 'imported'
     const uploadableDocs = isNurse
-        ? ['driversLicense', 'carInsurance', 'tbTest', 'socialSecurityCard', 'badgePhoto', 'nursingLicense', 'bloodborne_certificate', 'certifications', 'criminal-background-results', 'nc-healthcare-personnel-check', 'resume', 'competency_skills_assessment', 'drug_test_results', 'oig_exclusion', 'reference_check', 'fraud_waste_abuse']
-        : ['driversLicense', 'carInsurance', 'tbTest', 'socialSecurityCard', 'badgePhoto', 'bloodborne_certificate', 'certifications', 'criminal-background-results', 'nc-healthcare-personnel-check', 'resume', 'competency_skills_assessment', 'drug_test_results', 'oig_exclusion', 'reference_check', 'fraud_waste_abuse']
+        ? ['driversLicense', 'carInsurance', 'tbTest', 'socialSecurityCard', 'badgePhoto', 'nursingLicense', 'bloodborne_certificate', 'certifications', 'criminal-background-results', 'nc-healthcare-personnel-check', 'resume', 'competency_skills_assessment', 'drug_test_results', 'oig_exclusion', 'reference_check', 'fraud_waste_abuse', 'employee_exit_sheet']
+        : ['driversLicense', 'carInsurance', 'tbTest', 'socialSecurityCard', 'badgePhoto', 'bloodborne_certificate', 'certifications', 'criminal-background-results', 'nc-healthcare-personnel-check', 'resume', 'competency_skills_assessment', 'drug_test_results', 'oig_exclusion', 'reference_check', 'fraud_waste_abuse', 'employee_exit_sheet']
     const adminSignableTypes = signableDocs.filter(d => !d.requiresSection2).flatMap(d => d.ids)
     const visibleDocuments = documents.filter(doc => {
         if (doc.document_type === 'w4_completed') {

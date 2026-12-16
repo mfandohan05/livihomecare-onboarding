@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { createCaregiverAccount, clearVerificationProof, markSsoIntent, clearSsoIntent } from '@/lib/caregiver'
+import { Button } from '@/components/ui/button'
 import { PasswordInput } from '@/components/ui/password-input'
 import LoginShell from '@/components/auth/LoginShell'
 import { MAX_PASSWORD_LENGTH, meetsPasswordRules } from '@/lib/passwordPolicy'
@@ -13,6 +14,7 @@ export default function CreateAccountForm({ token, proof, firstName, maskedEmail
     const [loading, setLoading] = useState(false)
     const [error, setError] = useState(initialError || null)
     const [confirmError, setConfirmError] = useState(null)
+    const [showEmailForm, setShowEmailForm] = useState(false)
 
     const clearErrors = () => {
         setError(null)
@@ -71,6 +73,8 @@ export default function CreateAccountForm({ token, proof, firstName, maskedEmail
             <SsoButtons
                 redirectTo={`${window.location.origin}/onboard/${token}`}
                 disabled={loading}
+                label="Create account with Google"
+                prominent
                 onStart={() => markSsoIntent(token)}
                 onError={(message) => {
                     clearSsoIntent(token)
@@ -80,6 +84,21 @@ export default function CreateAccountForm({ token, proof, firstName, maskedEmail
             <div className="my-5">
                 <OrDivider />
             </div>
+            {!showEmailForm && (
+                <>
+                    {error && <p role="alert" className="lr-error mb-3">{error}</p>}
+                    <Button
+                        type="button"
+                        variant="outline"
+                        disabled={loading}
+                        onClick={() => setShowEmailForm(true)}
+                        className="h-11 w-full rounded-full border-[var(--lr-line)] bg-white text-sm font-medium text-[var(--lr-text-2)] hover:border-[#677fa5] hover:bg-[var(--lr-navy-tint)] hover:text-[var(--lr-navy)]"
+                    >
+                        Create account with email &amp; password
+                    </Button>
+                </>
+            )}
+            {showEmailForm && (
             <form onSubmit={handleSubmit} className="space-y-5">
                 <div>
                     <label htmlFor="email" className="text-sm font-semibold text-[var(--lr-navy)]">Email</label>
@@ -134,6 +153,7 @@ export default function CreateAccountForm({ token, proof, firstName, maskedEmail
                     {loading ? 'Creating account...' : 'Create account & continue'}
                 </button>
             </form>
+            )}
         </LoginShell>
     )
 }

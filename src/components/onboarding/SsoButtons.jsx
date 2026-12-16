@@ -13,7 +13,7 @@ export function GoogleIcon() {
     )
 }
 
-export default function SsoButtons({ redirectTo, disabled, onError, onStart }) {
+export default function SsoButtons({ redirectTo, disabled, onError, onStart, label = 'Continue with Google', prominent = false }) {
     const [pending, setPending] = useState(null)
 
     const handleClick = async (provider) => {
@@ -33,10 +33,12 @@ export default function SsoButtons({ redirectTo, disabled, onError, onStart }) {
                 variant="outline"
                 disabled={disabled || !!pending}
                 onClick={() => handleClick('google')}
-                className="h-12 w-full gap-2 rounded-full border-[#677fa5] bg-white text-base font-semibold text-[var(--lr-navy)] hover:border-[var(--lr-navy)] hover:bg-[var(--lr-navy-tint)] hover:text-[var(--lr-navy)]"
+                className={prominent
+                    ? 'h-14 w-full gap-3 rounded-full border-2 border-[var(--lr-navy)] bg-white text-lg font-bold text-[var(--lr-navy)] shadow-md hover:bg-[var(--lr-navy-tint)] hover:text-[var(--lr-navy)] [&_svg]:size-6'
+                    : 'h-12 w-full gap-2 rounded-full border-[#677fa5] bg-white text-base font-semibold text-[var(--lr-navy)] hover:border-[var(--lr-navy)] hover:bg-[var(--lr-navy-tint)] hover:text-[var(--lr-navy)]'}
             >
                 <GoogleIcon />
-                {pending === 'google' ? 'Redirecting...' : 'Continue with Google'}
+                {pending === 'google' ? 'Redirecting...' : label}
             </Button>
         </div>
     )
