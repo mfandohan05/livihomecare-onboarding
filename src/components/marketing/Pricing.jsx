@@ -3,12 +3,12 @@ import { Check } from 'lucide-react'
 import { SUPPORT_EMAIL } from '@/lib/siteConfig'
 
 const INCLUDED = [
-    'Secure onboarding links for each new hire',
-    'Guided onboarding portal with a step-by-step checklist',
-    'Pre-filled tax and payroll forms and e-signatures',
-    'Offer letters, orientation modules and quizzes',
-    'Competency checklists and document expiration tracking',
-    'Company branding and role-based steps',
+    'Secure onboarding links and a guided, step-by-step portal',
+    'Pre-filled tax and payroll forms, offer letters and e-signatures',
+    'Orientation, quizzes and trainings with due dates',
+    'Competency checklists and document expiration tracking with reminders',
+    'Employee import, reports in Excel and CSV, and email broadcasts',
+    'Company branding, role-based steps and multi-company support',
     'Admin dashboard with progress, time tracking and audit logs',
 ]
 

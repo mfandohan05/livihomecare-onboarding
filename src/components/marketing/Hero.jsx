@@ -2,16 +2,16 @@ import { ArrowRight, CheckCircle2, Clock3, AlertCircle, Send, Loader, Search, Pl
 
 // Status chips carry meaning: teal = approved/valid, amber = needs review, coral = needs attention, gray/navy = in progress.
 const ROWS = [
-    { name: 'Maria S.', role: 'Field staff', pct: 100, chip: 'teal', label: 'Approved', Icon: CheckCircle2 },
-    { name: 'Priya N.', role: 'Office staff', pct: 90, chip: 'amber', label: 'Awaiting review', Icon: Clock3 },
-    { name: 'James O.', role: 'Scheduler', pct: 60, chip: 'navy', label: 'In progress', Icon: Loader },
-    { name: 'Alicia R.', role: 'Field staff', pct: 40, chip: 'coral', label: 'Needs attention', Icon: AlertCircle },
-    { name: 'Daniel K.', role: 'Office staff', pct: 8, chip: 'gray', label: 'Link sent', Icon: Send },
+    { name: 'Maria S.', role: 'Caregiver', pct: 100, chip: 'teal', label: 'Ready for payroll', Icon: CheckCircle2 },
+    { name: 'Priya N.', role: 'Nurse PRN', pct: 100, chip: 'teal', label: 'Completed', Icon: Clock3 },
+    { name: 'James O.', role: 'Caregiver', pct: 60, chip: 'amber', label: 'In progress', Icon: Loader },
+    { name: 'Alicia R.', role: 'Caregiver', pct: 40, chip: 'coral', label: 'Cancelled', Icon: AlertCircle },
+    { name: 'Daniel K.', role: 'Office staff', pct: 0, chip: 'gray', label: 'Pending', Icon: Send },
 ]
 
 function DashboardMock() {
     return (
-        <figure className="lr-mock w-full" role="img" aria-label="Illustration of the admin dashboard listing employees with onboarding progress and a status for each, such as Approved, Awaiting review, In progress, Needs attention and Link sent.">
+        <figure className="lr-mock w-full" role="img" aria-label="Illustration of the admin dashboard listing employees with onboarding progress and a status for each, such as Ready for payroll, Completed, In progress, Cancelled and Pending.">
             <div aria-hidden="true">
                 <div className="flex items-center justify-between gap-3 border-b border-[var(--lr-line)] px-5 py-4">
                     <p className="text-base font-semibold text-[var(--lr-navy)]">Employees</p>
@@ -40,7 +40,7 @@ function DashboardMock() {
     )
 }
 
-const COVERED = ['I-9', 'W-4', 'W-9', 'State withholding', 'Offer letters', 'E-signatures', 'Orientation and quizzes', 'Document expirations']
+const COVERED = ['I-9', 'W-4', 'W-9', 'State withholding', 'Offer letters', 'E-signatures', 'Orientation and quizzes', 'Training courses', 'Document expirations', 'Reports']
 const DOTS = ['var(--lr-teal)', 'var(--lr-amber)', 'var(--lr-coral)']
 
 export default function Hero() {
@@ -51,7 +51,7 @@ export default function Hero() {
                     <div>
                         <h1 id="hero-heading" className="lr-display">Get new hires onboarded faster. Stay compliant.</h1>
                         <p className="lr-lead mt-6 max-w-xl">
-                            Send one secure link. Each new hire completes their tax forms, signatures, documents and orientation, and your team reviews instead of chasing paperwork.
+                            Email each new hire one secure link. They create an account and complete their tax forms, signatures, documents and orientation, and your team reviews instead of chasing paperwork.
                         </p>
                         <div className="mt-8 flex flex-col gap-3 sm:flex-row">
                             <a href="#contact" className="lr-btn lr-btn-primary">Contact us <ArrowRight className="size-4" aria-hidden="true" /></a>

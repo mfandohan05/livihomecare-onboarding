@@ -1,8 +1,8 @@
 const STEPS = [
-    { title: 'Add an employee', body: 'Enter their details and role in the admin dashboard.' },
-    { title: 'They get a secure link', body: 'The link arrives by email or text. There is nothing to install.' },
-    { title: 'They complete onboarding', body: 'Forms are pre-filled. They upload documents, finish orientation and sign.' },
-    { title: 'You review and approve', body: 'Check the submission, counter-sign, and they are ready to work.' },
+    { title: 'Add an employee', body: 'Enter their details, role and pay rate in the admin dashboard.' },
+    { title: 'They get a secure link', body: 'The link arrives by email and is good for 72 hours. There is nothing to install.' },
+    { title: 'They complete onboarding', body: 'They verify their email, create an account, then upload documents, finish orientation and sign. Forms are pre-filled.' },
+    { title: 'You review and approve', body: 'Review their documents, counter-sign, complete I-9 Section 2 and mark them ready for payroll.' },
 ]
 
 export default function HowItWorks() {

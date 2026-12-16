@@ -82,19 +82,19 @@ const SHOWCASES = [
         id: 'forms', stage: 'var(--lr-teal-tint)', Mock: FormsMock,
         title: 'Forms that fill themselves in',
         body: 'An employee answers each question once. We carry their answers into every form that needs them, so there is no re-typing and no missing fields.',
-        points: ['I-9, W-4, W-9 and state withholding', 'Offer letters', 'Per-company form templates'],
+        points: ['I-9, W-4, W-9 and state withholding', 'Offer letters', 'Per-company form and offer letter templates'],
     },
     {
         id: 'signatures', stage: 'var(--lr-amber-tint)', Mock: SignMock,
         title: 'Signed by the employee, counter-signed by you',
         body: 'Employees sign electronically on any device. Your administrator counter-signs from the dashboard, and both signatures stay with the document.',
-        points: ['E-signatures on any device', 'Admin counter-signing', 'Signed copies kept with the record'],
+        points: ['E-signatures on any device', 'Admin counter-signing and I-9 Section 2', 'Signed copies kept with the record'],
     },
     {
         id: 'documents', stage: 'var(--lr-coral-tint)', Mock: DocsMock,
         title: 'Know what is expiring before it becomes a problem',
-        body: 'Collect licenses, certifications and test results as uploads, with expiration dates tracked for you.',
-        points: ['Document uploads', 'Expiration tracking', 'Orientation modules, quizzes and competency checklists'],
+        body: 'Collect licenses, certifications and test results as uploads. Each document shows a color-coded expiration status, and reminders go out before anything lapses.',
+        points: ['Daily email reminders to employees and a digest to admins', 'Expiration filters and a dashboard card for documents needing attention', 'A My Documents page where employees upload updated documents'],
     },
 ]
 

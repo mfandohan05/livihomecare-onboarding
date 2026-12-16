@@ -1,9 +1,9 @@
 import { Lock, ScrollText, Building2 } from 'lucide-react'
 
 const ITEMS = [
-    { icon: Lock, tile: 'teal', title: 'Encrypted sensitive data', body: 'SSNs and banking details are handled with encryption.' },
-    { icon: ScrollText, tile: 'amber', title: 'Audit logs', body: 'A record of what happened and who did it, ready when you need it.' },
-    { icon: Building2, tile: 'coral', title: 'Multi-company support', body: 'Run more than one agency with separate branding and settings.' },
+    { icon: Lock, tile: 'teal', title: 'Encrypted sensitive data', body: 'SSNs and banking details are encrypted, and admins confirm their password before viewing them.' },
+    { icon: ScrollText, tile: 'amber', title: 'Audit logs', body: 'A record of significant admin and employee actions, ready when you need it.' },
+    { icon: Building2, tile: 'coral', title: 'Multi-company support', body: 'Run more than one company, each with its own branding, roles, forms and steps.' },
 ]
 
 export default function TrustStrip() {
