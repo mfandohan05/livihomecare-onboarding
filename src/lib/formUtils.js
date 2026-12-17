@@ -33,5 +33,4 @@ export const splitName = (name) => {
     }
 }
 
-// Shared with the edge functions so emails, PDFs and screens format rates identically.
 export { formatPayRate } from '../../supabase/functions/_shared/payRate.js'
