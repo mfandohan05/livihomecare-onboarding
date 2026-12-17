@@ -86,6 +86,14 @@ export default function AdminLayout({ children }) {
 
     const isActive = (path) => location.pathname === path || location.pathname.startsWith(path + '/')
 
+    const PRIMARY_COUNT = 4
+    const moreItems = navItems.slice(PRIMARY_COUNT)
+    const moreActive = moreItems.some((item) => isActive(item.path))
+    const linkClass = (active) => `flex items-center gap-2 px-3 py-2 rounded-md text-sm font-medium cursor-pointer transition-colors ${active
+        ? 'bg-[var(--secondary-bg)] text-[var(--primary-color)]'
+        : 'text-muted-foreground hover:text-foreground hover:bg-muted'
+        }`
+
     if (loading && !getCachedBranding()?.companyName) {
         return (
             <div className="min-h-screen flex items-center justify-center">
@@ -102,39 +110,50 @@ export default function AdminLayout({ children }) {
                         <img src={logoUrl} alt={companyName + " logo"} className="w-9 h-9 md:w-[50px] md:h-[50px] object-contain shrink-0" />
                         <div className="min-w-0">
                             <p className="font-semibold text-sm leading-none truncate">{companyName}</p>
-                            <p className="text-xs text-muted-foreground leading-none mt-0.5 hidden sm:block truncate">RSOnboard Admin Portal v.{APP_VERSION}</p>
+                            <p className="text-xs text-muted-foreground leading-none mt-0.5 hidden lg:block truncate">RSOnboard Admin Portal v.{APP_VERSION}</p>
                         </div>
                     </div>
 
-                    <NavigationMenu className="hidden md:flex">
+                    <NavigationMenu className="hidden lg:flex">
                         <NavigationMenuList>
-                            {navItems.map((item) => (
-                                <NavigationMenuItem key={item.path}>
-                                    <NavigationMenuLink
-                                        onClick={() => navigate(item.path)}
-                                        className={`flex items-center gap-2 px-3 py-2 rounded-md text-sm font-medium cursor-pointer transition-colors ${isActive(item.path)
-                                                ? `bg-[var(--secondary-bg)] text-[var(--primary-color)]`
-                                                : 'text-muted-foreground hover:text-foreground hover:bg-muted'
-                                            }`}
-                                    >
+                            {navItems.map((item, index) => (
+                                <NavigationMenuItem key={item.path} className={index >= PRIMARY_COUNT ? 'hidden xl:block' : undefined}>
+                                    <NavigationMenuLink onClick={() => navigate(item.path)} className={linkClass(isActive(item.path))}>
                                         <item.icon className="w-4 h-4" />
                                         {item.label}
                                     </NavigationMenuLink>
                                 </NavigationMenuItem>
                             ))}
+                            {moreItems.length > 0 && (
+                                <NavigationMenuItem className="xl:hidden">
+                                    <DropdownMenu>
+                                        <DropdownMenuTrigger asChild>
+                                            <button className={`${linkClass(moreActive)} outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary-color)]`}>
+                                                More
+                                                <ChevronDown className="w-3 h-3" />
+                                            </button>
+                                        </DropdownMenuTrigger>
+                                        <DropdownMenuContent align="start" className="w-48">
+                                            {moreItems.map((item) => (
+                                                <DropdownMenuItem
+                                                    key={item.path}
+                                                    onClick={() => navigate(item.path)}
+                                                    className={`flex items-center gap-2 cursor-pointer focus:bg-[var(--primary-color)] focus:text-white ${isActive(item.path) ? 'text-[var(--primary-color)]' : ''}`}
+                                                >
+                                                    <item.icon className="w-4 h-4" />
+                                                    {item.label}
+                                                </DropdownMenuItem>
+                                            ))}
+                                        </DropdownMenuContent>
+                                    </DropdownMenu>
+                                </NavigationMenuItem>
+                            )}
                         </NavigationMenuList>
                     </NavigationMenu>
                 </div>
 
                 <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-                    {hasAccess && <button
-                        onClick={() => navigate('/admin/help')}
-                        aria-label="How-To Guide"
-                        className={`md:hidden flex items-center justify-center w-9 h-9 rounded-md transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary-color)] ${isActive('/admin/help') ? 'bg-[var(--secondary-bg)] text-[var(--primary-color)]' : 'text-muted-foreground hover:text-foreground hover:bg-muted'}`}
-                    >
-                        <BookOpen className="w-5 h-5" />
-                    </button>}
-                    {hasAccess && <div className="md:hidden">
+                    {hasAccess && <div className="lg:hidden">
                         <DropdownMenu>
                             <DropdownMenuTrigger asChild>
                                 <button
@@ -165,7 +184,7 @@ export default function AdminLayout({ children }) {
                                 <div className="w-7 h-7 rounded-full bg-[var(--primary-color)] flex items-center justify-center text-white text-xs font-medium shrink-0">
                                     {adminName ? adminName.split(' ').map(n => n[0]).join('').slice(0, 2) : '?'}
                                 </div>
-                                <span className="hidden sm:inline">Hi, {adminName ? adminName.split(' ')[0] : '...'}</span>
+                                <span className="hidden lg:inline">Hi, {adminName ? adminName.split(' ')[0] : '...'}</span>
                                 <ChevronDown className="w-3 h-3 shrink-0" />
                             </button>
                         </DropdownMenuTrigger>
