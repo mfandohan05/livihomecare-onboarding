@@ -278,6 +278,34 @@ export const caregiverFaq = {
           ],
         },
         {
+          id: 'w4-what-to-choose',
+          question: 'I do not understand the W-4. What should I choose?',
+          keywords: ['w-4', 'w4', 'withholding', 'filing status', 'dependents', 'standard', 'exempt', 'refund'],
+          answer: [
+            'The W-4 tells your employer how much federal income tax to take out of each paycheck. **Most people only need Step 1**: fill in your details, pick a filing status, and choose **Use standard withholding**.',
+            'Choose **I need to adjust my withholding** only if you have a second job (or a working spouse), dependents to claim, or want extra tax taken out. The form will calculate dependent amounts for you.',
+            { note: 'If you are unsure, standard withholding is the safer choice. Taking out a little too much usually comes back as a refund when you file.' },
+          ],
+        },
+        {
+          id: 'tax-exemption',
+          question: 'Should I claim an exemption from withholding?',
+          keywords: ['exempt', 'exemption', 'no tax', 'withholding', 'w-4', 'nc-4ez'],
+          answer: [
+            { warning: 'Claiming exemption means **no tax is taken out of your paychecks**. If you owe tax for the year, you pay it all when you file. An exemption also expires every year.' },
+            'Only claim it if you owed no income tax last year and expect to owe none this year. If you are not sure, do not claim it.',
+          ],
+        },
+        {
+          id: 'nc4ez-allowances',
+          question: 'How many allowances should I enter on the NC-4EZ?',
+          keywords: ['nc-4ez', 'allowance', 'north carolina', 'state', 'withholding', 'county'],
+          answer: [
+            'An allowance lowers the amount of North Carolina tax taken from each paycheck. If you are unsure, enter **0**. That withholds slightly more, which usually comes back as a refund.',
+            'If you need to claim more than the NC-4EZ allows, ask {{company.contact}} about the full NC-4 form.',
+          ],
+        },
+        {
           id: 'i9-section-2',
           question: 'What is Section 2 of the I-9?',
           keywords: ['i-9', 'section 2', 'identity', 'verify', 'in person'],
