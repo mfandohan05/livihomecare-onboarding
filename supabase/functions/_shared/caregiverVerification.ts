@@ -84,6 +84,7 @@ export type CaregiverForVerification = {
   link_expires_at: string | null
   user_id: string | null
   source: string | null
+  phone: string | null
 }
 
 export async function findVerifiableCaregiver(
@@ -94,7 +95,7 @@ export async function findVerifiableCaregiver(
 
   const { data: caregiver, error } = await supabase
     .from('caregivers')
-    .select('id, name, email, company_id, status, link_expires_at, user_id, source')
+    .select('id, name, email, company_id, status, link_expires_at, user_id, source, phone')
     .eq('token', token)
     .maybeSingle()
 

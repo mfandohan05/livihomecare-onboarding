@@ -1,5 +1,16 @@
+import { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { requireAdminContext } from '../_shared/requireAdmin.ts'
-import { applyTemplate, firstNameOf } from '../_shared/smsText.ts'
+import { applyTemplate, analyzeSms, firstNameOf } from '../_shared/smsText.ts'
+import { getSmsMode, sendSms, smsUnavailableReason } from '../_shared/sms.ts'
+import {
+  planEmail,
+  planSms,
+  smsFooter,
+  tally,
+  type Channel,
+  type Plan,
+  type Recipient,
+} from '../_shared/broadcastPlan.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -13,7 +24,6 @@ const json = (body: unknown, status = 200) =>
   })
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const HEX_RE = /^#[0-9a-f]{6}$/i
 
 const MAX_RECIPIENTS = Number(Deno.env.get('BROADCAST_MAX_RECIPIENTS') || 300)
@@ -21,6 +31,8 @@ const MAX_PER_HOUR = Number(Deno.env.get('BROADCAST_MAX_PER_HOUR') || 5)
 const CONCURRENCY = 3
 const MAX_BODY = 2000
 const MAX_SUBJECT = 150
+const MAX_SMS_BODY = 1000
+const SMS_CONCURRENCY = 2
 
 const portalDomain = 'rsonboard.com'
 const senderEmail = 'onboarding@rsonboard.com'
@@ -46,6 +58,9 @@ type Company = {
   primary_color: string | null
   support_email: string | null
   phone: string | null
+  sms_enabled: boolean | null
+  sms_messaging_service_sid: string | null
+  sms_from_number: string | null
 }
 
 function buildEmail(opts: {
@@ -73,6 +88,7 @@ function buildEmail(opts: {
   return { html, text }
 }
 
+type SendResult = { ok: boolean; providerId?: string; errorCode?: string; error?: string }
 type EmailResult = { ok: boolean; providerId?: string; errorCode?: string; error?: string }
 
 async function sendEmail(payload: Record<string, unknown>): Promise<EmailResult> {
@@ -97,6 +113,20 @@ async function sendEmail(payload: Record<string, unknown>): Promise<EmailResult>
   return { ok: false, errorCode: '429', error: 'Resend rate limit' }
 }
 
+async function loadConsent(supabase: SupabaseClient, companyId: string, ids: string[]) {
+  const consent = new Map<string, string>()
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await supabase
+      .from('caregiver_sms_consent')
+      .select('caregiver_id, status')
+      .eq('company_id', companyId)
+      .in('caregiver_id', ids.slice(i, i + 100))
+    if (error) throw new Error('Consent lookup failed')
+    for (const row of data ?? []) consent.set(row.caregiver_id, row.status)
+  }
+  return consent
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405)
@@ -115,9 +145,12 @@ Deno.serve(async (req) => {
   try {
     const { data: company } = await supabase
       .from('company_data')
-      .select('company_name, primary_color, support_email, phone')
+      .select('company_name, primary_color, support_email, phone, sms_enabled, sms_messaging_service_sid, sms_from_number')
       .eq('company_id', companyId)
       .maybeSingle<Company>()
+
+    const smsMode = getSmsMode()
+    const smsBlocked = smsUnavailableReason(smsMode, company ?? null)
 
     if (payload.action === 'config') {
       return json({
@@ -125,14 +158,36 @@ Deno.serve(async (req) => {
         maxPerHour: MAX_PER_HOUR,
         maxSubject: MAX_SUBJECT,
         maxBody: MAX_BODY,
+        maxSmsBody: MAX_SMS_BODY,
         companyName: company?.company_name ?? '',
+        sms: { available: !smsBlocked, reason: smsBlocked, mode: smsMode },
       })
     }
 
+    const preview = payload.action === 'preview'
+
+    const channelsRaw = payload.channels === undefined ? ['email'] : payload.channels
+    if (
+      !Array.isArray(channelsRaw) || channelsRaw.length === 0 ||
+      !channelsRaw.every((c) => c === 'email' || c === 'sms')
+    ) {
+      return json({ error: 'Choose email, text message, or both.' }, 400)
+    }
+    const wantEmail = channelsRaw.includes('email')
+    const wantSms = channelsRaw.includes('sms')
+    const channels: Channel[] = [...(wantEmail ? ['email' as const] : []), ...(wantSms ? ['sms' as const] : [])]
+
     const rawBody = typeof payload.body === 'string' ? payload.body.trim() : ''
     const rawSubject = typeof payload.subject === 'string' ? payload.subject.trim() : ''
-    if (!rawSubject || rawSubject.length > MAX_SUBJECT) return json({ error: `Subject must be 1-${MAX_SUBJECT} characters.` }, 400)
-    if (!rawBody || rawBody.length > MAX_BODY) return json({ error: `Message must be 1-${MAX_BODY} characters.` }, 400)
+    const rawSmsBody = typeof payload.smsBody === 'string' ? payload.smsBody.trim() : ''
+    if (wantEmail) {
+      if (!rawSubject || rawSubject.length > MAX_SUBJECT) return json({ error: `Subject must be 1-${MAX_SUBJECT} characters.` }, 400)
+      if (!rawBody || rawBody.length > MAX_BODY) return json({ error: `Message must be 1-${MAX_BODY} characters.` }, 400)
+    }
+    if (wantSms) {
+      if (!rawSmsBody || rawSmsBody.length > MAX_SMS_BODY) return json({ error: `Text message must be 1-${MAX_SMS_BODY} characters.` }, 400)
+      if (smsBlocked) return json({ error: smsBlocked }, 400)
+    }
 
     const recipientMode = payload.recipientMode
     if (recipientMode !== 'all' && recipientMode !== 'selected' && recipientMode !== 'single') {
@@ -140,7 +195,7 @@ Deno.serve(async (req) => {
     }
 
     const idempotencyKey = payload.idempotencyKey
-    if (typeof idempotencyKey !== 'string' || idempotencyKey.length < 8 || idempotencyKey.length > 100) {
+    if (!preview && (typeof idempotencyKey !== 'string' || idempotencyKey.length < 8 || idempotencyKey.length > 100)) {
       return json({ error: 'Missing idempotency key.' }, 400)
     }
 
@@ -162,48 +217,105 @@ Deno.serve(async (req) => {
         .maybeSingle()
       return data
     }
-    const existing = await findExisting()
-    if (existing) return json({ broadcastId: existing.id, status: existing.status, counts: existing.counts, duplicate: true })
 
-    const since = new Date(Date.now() - 60 * 60 * 1000).toISOString()
-    const { count: recentCount } = await supabase
-      .from('broadcasts')
-      .select('id', { count: 'exact', head: true })
-      .eq('company_id', companyId)
-      .eq('created_by', admin.userId)
-      .gte('created_at', since)
-    if ((recentCount ?? 0) >= MAX_PER_HOUR) {
-      return json({ error: `Rate limit reached: ${MAX_PER_HOUR} broadcasts per hour.` }, 429)
+    if (!preview) {
+      const existing = await findExisting()
+      if (existing) return json({ broadcastId: existing.id, status: existing.status, counts: existing.counts, duplicate: true })
+
+      const since = new Date(Date.now() - 60 * 60 * 1000).toISOString()
+      const { count: recentCount } = await supabase
+        .from('broadcasts')
+        .select('id', { count: 'exact', head: true })
+        .eq('company_id', companyId)
+        .eq('created_by', admin.userId)
+        .gte('created_at', since)
+      if ((recentCount ?? 0) >= MAX_PER_HOUR) {
+        return json({ error: `Rate limit reached: ${MAX_PER_HOUR} broadcasts per hour.` }, 429)
+      }
     }
 
     let cgQuery = supabase
       .from('caregivers')
-      .select('id, name, email')
+      .select('id, name, email, phone')
       .eq('company_id', companyId)
       .eq('status', 'completed')
     if (recipientMode !== 'all') cgQuery = cgQuery.in('id', requestedIds)
     const { data: caregivers, error: cgErr } = await cgQuery
     if (cgErr) throw new Error('Recipient lookup failed')
-    const recipients = caregivers ?? []
+    const recipients: Recipient[] = caregivers ?? []
     if (recipients.length === 0) return json({ error: 'No eligible recipients.' }, 400)
     if (recipients.length > MAX_RECIPIENTS) {
       return json({ error: `That would message ${recipients.length} people; the limit is ${MAX_RECIPIENTS} per broadcast.` }, 400)
     }
     const ignoredIds = recipientMode === 'all' ? 0 : requestedIds.length - recipients.length
 
+    const companyName = company?.company_name || 'your employer'
+    const primaryColor = company?.primary_color && HEX_RE.test(company.primary_color) ? company.primary_color : '#577C09'
+    const supportEmail = company?.support_email || 'office@livihomecare.com'
+    const supportPhone = company?.phone || ''
+
+    const emailPlan = wantEmail ? planEmail(recipients) : []
+    const consent = wantSms ? await loadConsent(supabase, companyId, recipients.map((r) => r.id)) : new Map<string, string>()
+    const smsPlan = wantSms ? planSms(recipients, consent, smsMode, companyName, rawSmsBody) : []
+    const plan = [...emailPlan, ...smsPlan]
+
+    const smsSegments = (p: Plan) => {
+      const cg = recipients.find((r) => r.id === p.caregiverId)!
+      const text = applyTemplate(rawSmsBody, { first_name: firstNameOf(cg.name), company_name: companyName }) + smsFooter(companyName)
+      return analyzeSms(text)
+    }
+    const smsQueued = smsPlan.filter((p) => p.status === 'queued')
+    const smsSegmentTotal = smsQueued.reduce((sum, p) => sum + smsSegments(p).segments, 0)
+
+    if (preview) {
+      const sample = recipients[0]
+      const sampleVars = { first_name: firstNameOf(sample.name), company_name: companyName }
+      const emailTally = tally(emailPlan)
+      const smsTally = tally(smsPlan)
+      const sampleSms = wantSms ? applyTemplate(rawSmsBody, sampleVars) + smsFooter(companyName) : null
+      return json({
+        preview: true,
+        recipients: recipients.length,
+        ignored_ids: ignoredIds,
+        channels,
+        smsMode: wantSms ? smsMode : null,
+        email: wantEmail ? { eligible: emailTally.eligible, skipped: emailTally.skipped, skipped_reasons: emailTally.skippedReasons } : null,
+        sms: wantSms
+          ? {
+            eligible: smsTally.eligible,
+            skipped: smsTally.skipped,
+            skipped_reasons: smsTally.skippedReasons,
+            segments: smsSegmentTotal,
+            encoding: sampleSms ? analyzeSms(sampleSms).encoding : null,
+          }
+          : null,
+        sample: {
+          name: firstNameOf(sample.name),
+          subject: wantEmail ? applyTemplate(rawSubject, sampleVars) : null,
+          email: wantEmail ? applyTemplate(rawBody, sampleVars) : null,
+          sms: sampleSms,
+        },
+      })
+    }
+
+    const subjectForRecord = wantEmail ? rawSubject : `Text: ${rawSmsBody.replace(/\s+/g, ' ').slice(0, 60)}`
+    const bodyForRecord = wantEmail ? rawBody : rawSmsBody
+    const insertRow: Record<string, unknown> = {
+      company_id: companyId,
+      created_by: admin.userId,
+      created_by_name: admin.name || admin.email || 'Admin',
+      channels,
+      subject: subjectForRecord,
+      body: bodyForRecord,
+      recipient_mode: recipientMode,
+      idempotency_key: idempotencyKey,
+      status: 'sending',
+    }
+    if (wantSms) insertRow.sms_body = rawSmsBody
+
     const { data: broadcast, error: bErr } = await supabase
       .from('broadcasts')
-      .insert({
-        company_id: companyId,
-        created_by: admin.userId,
-        created_by_name: admin.name || admin.email || 'Admin',
-        channels: ['email'],
-        subject: rawSubject,
-        body: rawBody,
-        recipient_mode: recipientMode,
-        idempotency_key: idempotencyKey,
-        status: 'sending',
-      })
+      .insert(insertRow)
       .select('id')
       .single()
     if (bErr || !broadcast) {
@@ -211,27 +323,12 @@ Deno.serve(async (req) => {
         const dup = await findExisting()
         if (dup) return json({ broadcastId: dup.id, status: dup.status, counts: dup.counts, duplicate: true })
       }
+      console.error('send-broadcast: create failed', bErr?.code)
       throw new Error('Could not create broadcast')
     }
     const broadcastId = broadcast.id as string
 
-    const companyName = company?.company_name || 'your employer'
-    const primaryColor = company?.primary_color && HEX_RE.test(company.primary_color) ? company.primary_color : '#577C09'
-    const supportEmail = company?.support_email || 'office@livihomecare.com'
-    const supportPhone = company?.phone || ''
-
-    type Plan = { caregiverId: string; name: string; to: string; status: 'queued' | 'skipped'; skipReason?: string }
-    const seenEmails = new Set<string>()
-    const plan: Plan[] = recipients.map((cg) => {
-      const email = (cg.email || '').trim().toLowerCase()
-      let reason: string | undefined
-      if (!email) reason = 'no_email'
-      else if (!EMAIL_RE.test(email)) reason = 'invalid_email'
-      else if (seenEmails.has(email)) reason = 'duplicate_email'
-      if (email && !reason) seenEmails.add(email)
-      return { caregiverId: cg.id, name: cg.name, to: email, status: reason ? 'skipped' : 'queued', skipReason: reason }
-    })
-
+    const rowKey = (p: Plan) => `${p.channel}:${p.caregiverId}`
     const rowIds = new Map<string, string>()
     for (let i = 0; i < plan.length; i += 200) {
       const chunk = plan.slice(i, i + 200)
@@ -241,43 +338,42 @@ Deno.serve(async (req) => {
           broadcast_id: broadcastId,
           company_id: companyId,
           caregiver_id: p.caregiverId,
-          channel: 'email',
+          channel: p.channel,
           status: p.status,
           skip_reason: p.skipReason ?? null,
         })))
-        .select('id, caregiver_id')
+        .select('id, caregiver_id, channel')
       if (rErr) throw new Error('Could not record recipients')
-      for (const r of rows ?? []) rowIds.set(r.caregiver_id, r.id)
+      for (const r of rows ?? []) rowIds.set(`${r.channel}:${r.caregiver_id}`, r.id)
     }
 
-    const results = { sent: 0, failed: 0, skipped: 0 }
-    const skippedReasons: Record<string, number> = {}
-    for (const p of plan) {
-      if (p.status === 'skipped') {
-        results.skipped++
-        skippedReasons[p.skipReason!] = (skippedReasons[p.skipReason!] ?? 0) + 1
-      }
+    const results: Record<Channel, { sent: number; failed: number; skipped: number }> = {
+      email: { sent: 0, failed: 0, skipped: 0 },
+      sms: { sent: 0, failed: 0, skipped: 0 },
     }
+    for (const p of plan) if (p.status === 'skipped') results[p.channel].skipped++
+    const emailTally = tally(emailPlan)
+    const smsTally = tally(smsPlan)
 
-    const record = async (p: Plan, r: EmailResult) => {
-      results[r.ok ? 'sent' : 'failed']++
+    const record = async (p: Plan, r: SendResult, provider: string) => {
+      results[p.channel][r.ok ? 'sent' : 'failed']++
       const { error } = await supabase
         .from('broadcast_recipients')
         .update({
           status: r.ok ? 'sent' : 'failed',
-          provider: 'resend',
+          provider,
           provider_message_id: r.providerId ?? null,
           error_code: r.errorCode ?? null,
           error: r.error ?? null,
           sent_at: r.ok ? new Date().toISOString() : null,
           updated_at: new Date().toISOString(),
         })
-        .eq('id', rowIds.get(p.caregiverId)!)
+        .eq('id', rowIds.get(rowKey(p))!)
         .eq('company_id', companyId)
       if (error) console.error('send-broadcast: could not record result', r.ok ? 'sent' : 'failed')
     }
 
-    await pool(plan.filter((p) => p.status === 'queued'), CONCURRENCY, async (p) => {
+    await pool(emailPlan.filter((p) => p.status === 'queued'), CONCURRENCY, async (p) => {
       const vars = { first_name: firstNameOf(p.name), company_name: companyName }
       const subject = applyTemplate(rawSubject, vars)
       const { html, text } = buildEmail({
@@ -292,16 +388,37 @@ Deno.serve(async (req) => {
         html,
         text,
       })
-      await record(p, r)
+      await record(p, r, 'resend')
     })
 
-    const attempted = results.sent + results.failed
-    const status = attempted > 0 && results.failed === attempted ? 'failed' : results.failed > 0 ? 'partial' : 'completed'
-    const counts = {
+    const senderCompany = {
+      sms_enabled: company?.sms_enabled ?? null,
+      sms_messaging_service_sid: company?.sms_messaging_service_sid ?? null,
+      sms_from_number: company?.sms_from_number ?? null,
+    }
+    await pool(smsQueued, SMS_CONCURRENCY, async (p) => {
+      const cg = recipients.find((r) => r.id === p.caregiverId)!
+      const text = applyTemplate(rawSmsBody, { first_name: firstNameOf(cg.name), company_name: companyName }) + smsFooter(companyName)
+      const r = await sendSms(smsMode, p.to, text, senderCompany, p.caregiverId)
+      await record(p, r, r.provider)
+    })
+
+    const sent = results.email.sent + results.sms.sent
+    const failed = results.email.failed + results.sms.failed
+    const attempted = sent + failed
+    const status = attempted > 0 && failed === attempted ? 'failed' : failed > 0 ? 'partial' : 'completed'
+    const counts: Record<string, unknown> = {
       recipients: recipients.length,
       ignored_ids: ignoredIds,
-      email: results,
-      skipped_reasons: skippedReasons,
+      channels,
+    }
+    if (wantEmail) {
+      counts.email = results.email
+      counts.skipped_reasons = emailTally.skippedReasons
+    }
+    if (wantSms) {
+      counts.sms = { ...results.sms, segments: smsSegmentTotal, mode: smsMode }
+      counts.sms_skipped_reasons = smsTally.skippedReasons
     }
 
     await supabase.from('broadcasts').update({ status, counts }).eq('id', broadcastId).eq('company_id', companyId)
@@ -314,7 +431,8 @@ Deno.serve(async (req) => {
       metadata: {
         admin_name: admin.name,
         broadcast_id: broadcastId,
-        subject: rawSubject,
+        subject: subjectForRecord,
+        channels,
         recipient_mode: recipientMode,
         counts,
       },
@@ -322,7 +440,7 @@ Deno.serve(async (req) => {
     if (auditErr) console.error('send-broadcast: audit log failed')
 
     console.log(JSON.stringify({
-      fn: 'send-broadcast', broadcastId, companyId, adminId: admin.userId, status, email: results,
+      fn: 'send-broadcast', broadcastId, companyId, adminId: admin.userId, status, channels, email: results.email, sms: results.sms,
     }))
 
     return json({ broadcastId, status, counts, duplicate: false })

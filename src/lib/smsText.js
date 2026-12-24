@@ -17,7 +17,7 @@ export function analyzeSms(text) {
     return { encoding: 'GSM-7', length: units, segments: units === 0 ? 0 : units <= 160 ? 1 : Math.ceil(units / 153) }
   }
   const len = text.length
-  return { encoding: 'UCS-2', length: len, segments: len <= 70 ? 1 : Math.ceil(len / 67) }
+  return { encoding: 'UCS-2', length: len, segments: len === 0 ? 0 : len <= 70 ? 1 : Math.ceil(len / 67) }
 }
 
 export function applyTemplate(text, vars) {
@@ -51,5 +51,7 @@ export const SKIP_REASON_LABELS = {
   invalid_phone: 'Invalid phone number',
   opted_out: 'Opted out of SMS',
   duplicate_phone: 'Phone shared with another recipient',
+  no_consent: 'No SMS consent on file',
+  too_long: 'Text message too long',
   not_allowlisted: 'Not on the dev allowlist',
 }

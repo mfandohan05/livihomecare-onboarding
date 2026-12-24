@@ -32,6 +32,7 @@ import StudioLayout from './components/studio/StudioLayout';
 import StudioCompanies from './pages/studio/StudioCompanies';
 import StudioCompanyEditor from './pages/studio/StudioCompanyEditor';
 import StudioCompanyAdmins from './pages/studio/StudioCompanyAdmins';
+import StudioSmsTest from './pages/studio/StudioSmsTest';
 import StudioRoleLabels from './pages/studio/StudioRoleLabels';
 import StudioOnboardingSteps from './pages/studio/StudioOnboardingSteps';
 import StudioCompanyForms from './pages/studio/StudioCompanyForms';
@@ -138,6 +139,7 @@ function App() {
                 <Route path='/studio' element={<StudioLayoutWrapper />}>
                     <Route index element={<Navigate to="/studio/companies" replace />} />
                     <Route path="companies" element={<StudioCompanies />} />
+                    {import.meta.env.DEV && <Route path="sms-test" element={<StudioSmsTest />} />}
                     <Route path="companies/:id" element={<StudioCompanyEditor />} />
                     <Route path="companies/:id/admins" element={<StudioCompanyAdmins />} />
                     <Route path="companies/:id/roles" element={<StudioRoleLabels />} />

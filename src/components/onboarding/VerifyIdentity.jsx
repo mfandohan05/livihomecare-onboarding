@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { sendVerificationCode, verifyVerificationCode } from '@/lib/caregiver'
+import { loadVerificationOptions, sendVerificationCode, verifyVerificationCode } from '@/lib/caregiver'
 import LoginShell from '@/components/auth/LoginShell'
 
 export default function VerifyIdentity({ token, firstName, companyName, maskedEmail, imported, onVerified }) {
@@ -9,6 +9,8 @@ export default function VerifyIdentity({ token, firstName, companyName, maskedEm
     const [verifying, setVerifying] = useState(false)
     const [cooldown, setCooldown] = useState(0)
     const [error, setError] = useState(null)
+    const [channel, setChannel] = useState('email')
+    const [smsOption, setSmsOption] = useState({ smsAvailable: false, maskedPhone: null })
 
     useEffect(() => {
         if (cooldown <= 0) return
@@ -16,10 +18,19 @@ export default function VerifyIdentity({ token, firstName, companyName, maskedEm
         return () => clearTimeout(id)
     }, [cooldown])
 
-    const handleSend = async () => {
+    useEffect(() => {
+        let cancelled = false
+        loadVerificationOptions(token).then((options) => {
+            if (!cancelled) setSmsOption(options)
+        })
+        return () => { cancelled = true }
+    }, [token])
+
+    const handleSend = async (nextChannel = channel) => {
         setSending(true)
         setError(null)
-        const result = await sendVerificationCode(token)
+        setChannel(nextChannel)
+        const result = await sendVerificationCode(token, nextChannel)
         setSending(false)
 
         if (!result?.success) {
@@ -66,16 +77,35 @@ export default function VerifyIdentity({ token, firstName, companyName, maskedEm
                         <p className="lr-muted mt-1 text-sm">We'll email a 6-digit code to this address.</p>
                     </div>
 
+                    {smsOption.smsAvailable && (
+                        <div>
+                            <p className="text-sm font-semibold text-[var(--lr-navy)]">Text message</p>
+                            <p className="mt-1 font-medium text-[var(--lr-text)]">{smsOption.maskedPhone}</p>
+                            <p className="lr-muted mt-1 text-sm">Or we can text a 6-digit code to the phone number your employer has on file. Message and data rates may apply.</p>
+                        </div>
+                    )}
+
                     {error && <p role="alert" className="lr-error">{error}</p>}
 
                     <button
                         type="button"
-                        onClick={handleSend}
+                        onClick={() => handleSend('email')}
                         disabled={sending || cooldown > 0}
                         className="lr-btn lr-btn-primary w-full"
                     >
-                        {sending ? 'Sending...' : cooldown > 0 ? `Send me a code (${cooldown}s)` : 'Send me a code'}
+                        {sending && channel === 'email' ? 'Sending...' : cooldown > 0 ? `Email me a code (${cooldown}s)` : smsOption.smsAvailable ? 'Email me a code' : 'Send me a code'}
                     </button>
+
+                    {smsOption.smsAvailable && (
+                        <button
+                            type="button"
+                            onClick={() => handleSend('sms')}
+                            disabled={sending || cooldown > 0}
+                            className="lr-btn lr-btn-tonal w-full"
+                        >
+                            {sending && channel === 'sms' ? 'Sending...' : cooldown > 0 ? `Text me a code (${cooldown}s)` : 'Text me a code'}
+                        </button>
+                    )}
                 </div>
             ) : (
                 <form onSubmit={handleVerify} className="space-y-5">
@@ -96,7 +126,7 @@ export default function VerifyIdentity({ token, firstName, companyName, maskedEm
                             autoFocus
                             required
                         />
-                        <p className="lr-muted mt-2 text-sm">We sent a code to {maskedEmail}. It expires in 5 minutes.</p>
+                        <p className="lr-muted mt-2 text-sm">We sent a code to {channel === 'sms' ? smsOption.maskedPhone : maskedEmail}. It expires in 5 minutes.</p>
                     </div>
 
                     {error && <p role="alert" className="lr-error">{error}</p>}
@@ -111,11 +141,19 @@ export default function VerifyIdentity({ token, firstName, companyName, maskedEm
 
                     <button
                         type="button"
-                        onClick={handleSend}
+                        onClick={() => handleSend(channel)}
                         disabled={sending || cooldown > 0}
                         className="mx-auto block text-sm font-medium text-[var(--lr-text-2)] hover:text-[var(--lr-navy)] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:text-[var(--lr-text-2)]"
                     >
                         {sending ? 'Sending...' : cooldown > 0 ? `Resend code in ${cooldown}s` : 'Resend code'}
+                    </button>
+
+                    <button
+                        type="button"
+                        onClick={() => { setCodeSent(false); setCode(''); setError(null) }}
+                        className="mx-auto block text-sm font-medium text-[var(--lr-text-2)] hover:text-[var(--lr-navy)]"
+                    >
+                        {smsOption.smsAvailable ? 'Use a different method' : 'Back'}
                     </button>
                 </form>
             )}

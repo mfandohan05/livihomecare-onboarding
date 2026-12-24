@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase'
 import { functionError } from '@/lib/functionError'
+import { SKIP_REASON_LABELS as SMS_SKIP_REASON_LABELS } from '@/lib/smsText'
 
 export const HISTORY_PAGE_SIZE = 10
 
@@ -29,7 +30,29 @@ export const SKIP_REASON_LABELS = {
     no_email: 'No email on file',
     invalid_email: 'Invalid email address',
     duplicate_email: 'Email shared with another recipient',
+    ...SMS_SKIP_REASON_LABELS,
 }
+
+export const CHANNEL_OPTIONS = [
+    { value: 'email', label: 'Email only', channels: ['email'] },
+    { value: 'sms', label: 'Text message only', channels: ['sms'] },
+    { value: 'both', label: 'Email and text message', channels: ['email', 'sms'] },
+]
+
+export const SMS_TEMPLATES = [
+    {
+        id: 'shift',
+        label: 'Shift available',
+        body: 'Hi {first_name}, a shift is available: Date: ___ Time: ___ Location: ___. Call the office if you can take it.',
+    },
+    {
+        id: 'update',
+        label: 'General update',
+        body: 'Hi {first_name}, a quick update from {company_name}: ',
+    },
+]
+
+export const CHANNEL_LABELS = { email: 'Email', sms: 'Text message' }
 
 export const RECIPIENT_STATUS_LABELS = {
     queued: 'Not sent',
@@ -76,6 +99,12 @@ export async function countOnboarded(companyId) {
     return count || 0
 }
 
+export async function previewBroadcast(payload) {
+    const { data, error } = await supabase.functions.invoke('send-broadcast', { body: { ...payload, action: 'preview' } })
+    if (error) throw new Error(await functionError(error, 'Could not prepare the preview.'))
+    return data
+}
+
 export async function sendBroadcast(payload) {
     const { data, error } = await supabase.functions.invoke('send-broadcast', { body: payload })
     if (error) throw new Error(await functionError(error, 'The broadcast could not be sent. Check the history before retrying.'))
@@ -86,7 +115,7 @@ export async function listBroadcasts(companyId, page) {
     const from = (page - 1) * HISTORY_PAGE_SIZE
     const { data, count, error } = await supabase
         .from('broadcasts')
-        .select('id, created_at, created_by_name, subject, body, recipient_mode, status, counts', { count: 'exact' })
+        .select('id, created_at, created_by_name, subject, body, sms_body, channels, recipient_mode, status, counts', { count: 'exact' })
         .eq('company_id', companyId)
         .order('created_at', { ascending: false })
         .range(from, from + HISTORY_PAGE_SIZE - 1)
@@ -97,7 +126,7 @@ export async function listBroadcasts(companyId, page) {
 export async function listBroadcastRecipients(companyId, broadcastId) {
     const { data: rows, error } = await supabase
         .from('broadcast_recipients')
-        .select('id, caregiver_id, status, skip_reason, error, sent_at')
+        .select('id, caregiver_id, channel, status, skip_reason, error, sent_at')
         .eq('company_id', companyId)
         .eq('broadcast_id', broadcastId)
     if (error) throw new Error(error.message || 'Could not load recipients.')
@@ -107,7 +136,7 @@ export async function listBroadcastRecipients(companyId, broadcastId) {
     for (let i = 0; i < ids.length; i += 100) {
         const { data, error: cgError } = await supabase
             .from('caregivers')
-            .select('id, name, email')
+            .select('id, name, email, phone')
             .eq('company_id', companyId)
             .in('id', ids.slice(i, i + 100))
         if (cgError) throw new Error(cgError.message || 'Could not load recipients.')
@@ -115,6 +144,6 @@ export async function listBroadcastRecipients(companyId, broadcastId) {
     }
 
     return (rows || [])
-        .map((r) => ({ ...r, name: names[r.caregiver_id]?.name || 'Deleted employee', email: names[r.caregiver_id]?.email || '' }))
-        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((r) => ({ ...r, name: names[r.caregiver_id]?.name || 'Deleted employee', email: names[r.caregiver_id]?.email || '', phone: names[r.caregiver_id]?.phone || '' }))
+        .sort((a, b) => a.name.localeCompare(b.name) || (a.channel || '').localeCompare(b.channel || ''))
 }

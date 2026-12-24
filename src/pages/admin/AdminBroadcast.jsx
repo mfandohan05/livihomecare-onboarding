@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { AlertTriangle, ChevronDown, ChevronRight, Loader2, Send, Users, UserCheck } from 'lucide-react'
+import { AlertTriangle, ChevronDown, ChevronRight, Loader2, Mail, MessageSquareText, Send, Users, UserCheck } from 'lucide-react'
 import { toast } from 'sonner'
 import { supabase } from '@/lib/supabase'
 import { useCompany } from '@/context/CompanyContext'
@@ -20,10 +20,13 @@ import EmployeePicker from '@/components/admin/EmployeePicker'
 import {
     BROADCAST_STATUS,
     BROADCAST_STATUS_LABELS,
+    CHANNEL_LABELS,
+    CHANNEL_OPTIONS,
     HISTORY_PAGE_SIZE,
     MERGE_FIELDS,
     RECIPIENT_STATUS_LABELS,
     SKIP_REASON_LABELS,
+    SMS_TEMPLATES,
     TEMPLATES,
     applyTemplate,
     countOnboarded,
@@ -31,8 +34,10 @@ import {
     listBroadcasts,
     loadBroadcastConfig,
     newIdempotencyKey,
+    previewBroadcast,
     sendBroadcast,
 } from '@/lib/broadcastData'
+import { analyzeSms, smsFooter } from '@/lib/smsText'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const PREVIEW_NAME = 'Alex'
@@ -48,17 +53,17 @@ const STATUS_STYLES = {
     queued: 'bg-muted text-muted-foreground',
 }
 
-const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`
+const plural = (n, word, pluralWord) => `${n.toLocaleString()} ${n === 1 ? word : pluralWord || `${word}s`}`
 
 const formatDate = (value) => new Date(value).toLocaleString('en-US', {
     month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit',
 })
 
-function SkipReasons({ reasons }) {
+function SkipReasons({ reasons, label }) {
     const entries = Object.entries(reasons || {})
     if (entries.length === 0) return null
     return (
-        <ul className="mt-1 text-xs text-muted-foreground list-disc pl-5">
+        <ul className="mt-1 text-xs text-muted-foreground list-disc pl-5" aria-label={label}>
             {entries.map(([reason, n]) => (
                 <li key={reason}>{SKIP_REASON_LABELS[reason] || reason}: {n}</li>
             ))}
@@ -66,16 +71,34 @@ function SkipReasons({ reasons }) {
     )
 }
 
-function CountsLine({ counts }) {
-    const email = counts?.email
-    if (!email) return <span className="text-muted-foreground">—</span>
+function ChannelCounts({ name, counts }) {
     return (
         <span>
-            {email.sent} sent
-            {email.failed > 0 && <span className="text-red-600"> · {email.failed} failed</span>}
-            {email.skipped > 0 && <span className="text-muted-foreground"> · {email.skipped} skipped</span>}
+            {name && <span className="text-muted-foreground">{name}: </span>}
+            {counts.sent} sent
+            {counts.failed > 0 && <span className="text-red-600"> · {counts.failed} failed</span>}
+            {counts.skipped > 0 && <span className="text-muted-foreground"> · {counts.skipped} skipped</span>}
         </span>
     )
+}
+
+function CountsLine({ counts }) {
+    const { email, sms } = counts || {}
+    if (!email && !sms) return <span className="text-muted-foreground">—</span>
+    if (email && sms) {
+        return (
+            <span className="block space-y-0.5">
+                <span className="block"><ChannelCounts name="Email" counts={email} /></span>
+                <span className="block"><ChannelCounts name="Text" counts={sms} /></span>
+            </span>
+        )
+    }
+    return <ChannelCounts counts={email || sms} />
+}
+
+function channelsLabel(channels) {
+    const list = Array.isArray(channels) && channels.length > 0 ? channels : ['email']
+    return list.map((c) => CHANNEL_LABELS[c] || c).join(' + ')
 }
 
 function BroadcastHistory({ companyId, refreshKey }) {
@@ -145,7 +168,11 @@ function BroadcastHistory({ companyId, refreshKey }) {
                                 </button>
                                 {open && (
                                     <div className="px-4 pb-4 pl-11 space-y-3">
+                                        <p className="text-xs text-muted-foreground">{channelsLabel(b.channels)}</p>
                                         <p className="text-sm whitespace-pre-wrap bg-muted/30 rounded-lg p-3">{b.body}</p>
+                                        {b.sms_body && b.sms_body !== b.body && (
+                                            <p className="text-sm whitespace-pre-wrap bg-muted/30 rounded-lg p-3">{b.sms_body}</p>
+                                        )}
                                         {detail?.loading && <p className="text-sm text-muted-foreground">Loading recipients...</p>}
                                         {detail?.error && <p className="text-sm text-red-500">{detail.error}</p>}
                                         {detail?.rows && (
@@ -155,11 +182,11 @@ function BroadcastHistory({ companyId, refreshKey }) {
                                                         <span className="min-w-0 flex-1">
                                                             <span className="block truncate">{r.name}</span>
                                                             <span className="block text-xs text-muted-foreground truncate">
-                                                                {r.status === 'skipped'
+                                                                {CHANNEL_LABELS[r.channel] || 'Email'} · {r.status === 'skipped'
                                                                     ? SKIP_REASON_LABELS[r.skip_reason] || r.skip_reason
                                                                     : r.status === 'failed'
                                                                         ? r.error || 'Delivery failed'
-                                                                        : r.email}
+                                                                        : r.channel === 'sms' ? r.phone : r.email}
                                                             </span>
                                                         </span>
                                                         <span className={`text-xs font-medium px-2 py-0.5 rounded-full shrink-0 ${STATUS_STYLES[r.status] || STATUS_STYLES.queued}`}>
@@ -201,11 +228,16 @@ export default function AdminBroadcast() {
     const [selected, setSelected] = useState(() => new Set(hasPreselected ? [preselected] : []))
     const [subject, setSubject] = useState('')
     const [body, setBody] = useState('')
+    const [channelMode, setChannelMode] = useState('email')
+    const [smsBody, setSmsBody] = useState('')
+    const [previewing, setPreviewing] = useState(false)
+    const [previewData, setPreviewData] = useState(null)
     const [confirmOpen, setConfirmOpen] = useState(false)
     const [sending, setSending] = useState(false)
     const [result, setResult] = useState(null)
     const [historyKey, setHistoryKey] = useState(0)
     const bodyRef = useRef(null)
+    const smsRef = useRef(null)
     const keyRef = useRef({ signature: null, key: null })
 
     useEffect(() => {
@@ -229,10 +261,21 @@ export default function AdminBroadcast() {
     const overLimit = recipientCount > maxRecipients
     const trimmedSubject = subject.trim()
     const trimmedBody = body.trim()
-    const messageReady = trimmedSubject.length > 0 && trimmedSubject.length <= maxSubject && trimmedBody.length > 0 && trimmedBody.length <= maxBody
-    const canSend = !!config && messageReady && recipientCount > 0 && !overLimit && !sending
+    const trimmedSms = smsBody.trim()
+    const channels = CHANNEL_OPTIONS.find((o) => o.value === channelMode).channels
+    const wantEmail = channels.includes('email')
+    const wantSms = channels.includes('sms')
+    const maxSmsBody = config?.maxSmsBody ?? 1000
+    const smsInfo = config?.sms
+    const smsUnavailable = wantSms && smsInfo && !smsInfo.available ? smsInfo.reason : null
+    const emailReady = trimmedSubject.length > 0 && trimmedSubject.length <= maxSubject && trimmedBody.length > 0 && trimmedBody.length <= maxBody
+    const smsReady = trimmedSms.length > 0 && trimmedSms.length <= maxSmsBody
+    const messageReady = (!wantEmail || emailReady) && (!wantSms || smsReady)
+    const canSend = !!config && messageReady && recipientCount > 0 && !overLimit && !sending && !previewing && !smsUnavailable
 
     const previewVars = { first_name: PREVIEW_NAME, company_name: config?.companyName || companyName || 'your company' }
+    const smsPreviewText = applyTemplate(trimmedSms, previewVars) + smsFooter(previewVars.company_name)
+    const smsAnalysis = analyzeSms(smsPreviewText)
 
     const applyPreset = (template) => {
         if ((subject || body) && !window.confirm('Replace the current subject and message with this template?')) return
@@ -240,16 +283,23 @@ export default function AdminBroadcast() {
         setBody(template.body)
     }
 
-    const insertField = (token) => {
-        const el = bodyRef.current
+    const applySmsPreset = (template) => {
+        if (smsBody && !window.confirm('Replace the current text message with this template?')) return
+        setSmsBody(template.body)
+    }
+
+    const insertField = (token, target = 'email') => {
+        const el = target === 'sms' ? smsRef.current : bodyRef.current
+        const current = target === 'sms' ? smsBody : body
+        const setter = target === 'sms' ? setSmsBody : setBody
         if (!el) {
-            setBody((b) => b + token)
+            setter((b) => b + token)
             return
         }
-        const start = el.selectionStart ?? body.length
-        const end = el.selectionEnd ?? body.length
-        const next = body.slice(0, start) + token + body.slice(end)
-        setBody(next)
+        const start = el.selectionStart ?? current.length
+        const end = el.selectionEnd ?? current.length
+        const next = current.slice(0, start) + token + current.slice(end)
+        setter(next)
         requestAnimationFrame(() => {
             el.focus()
             el.setSelectionRange(start + token.length, start + token.length)
@@ -263,17 +313,41 @@ export default function AdminBroadcast() {
         return keyRef.current.key
     }, [])
 
-    const send = async () => {
+    const buildPayload = () => {
         const ids = [...selected].sort()
         const recipientMode = mode === 'all' ? 'all' : ids.length === 1 ? 'single' : 'selected'
-        const signature = JSON.stringify([recipientMode, ids, trimmedSubject, trimmedBody])
-        const payload = {
-            subject: trimmedSubject,
-            body: trimmedBody,
+        return {
+            ids,
             recipientMode,
-            caregiverIds: mode === 'all' ? undefined : ids,
-            idempotencyKey: idempotencyKeyFor(signature),
+            payload: {
+                channels,
+                subject: wantEmail ? trimmedSubject : undefined,
+                body: wantEmail ? trimmedBody : undefined,
+                smsBody: wantSms ? trimmedSms : undefined,
+                recipientMode,
+                caregiverIds: mode === 'all' ? undefined : ids,
+            },
         }
+    }
+
+    const openPreview = async () => {
+        setPreviewing(true)
+        try {
+            const { payload } = buildPayload()
+            const data = await previewBroadcast(payload)
+            setPreviewData(data)
+            setConfirmOpen(true)
+        } catch (err) {
+            toast.error(err.message)
+        } finally {
+            setPreviewing(false)
+        }
+    }
+
+    const send = async () => {
+        const { ids, recipientMode, payload: base } = buildPayload()
+        const signature = JSON.stringify([channels, recipientMode, ids, trimmedSubject, trimmedBody, trimmedSms])
+        const payload = { ...base, idempotencyKey: idempotencyKeyFor(signature) }
 
         setSending(true)
         try {
@@ -287,9 +361,14 @@ export default function AdminBroadcast() {
             } else if (data.status === 'failed') {
                 toast.error('The message could not be delivered. See the details below.')
             } else {
-                toast.success(`Message sent to ${plural(data.counts?.email?.sent ?? 0, 'employee')}`)
+                const sentCount = (data.counts?.email?.sent ?? 0) + (data.counts?.sms?.sent ?? 0)
+                const mockSms = data.counts?.sms?.mode === 'mock'
+                toast.success(mockSms
+                    ? `Mock mode: ${plural(data.counts?.sms?.sent ?? 0, 'text')} simulated. No real texts were sent.`
+                    : `Message sent: ${plural(sentCount, 'delivery', 'deliveries')}`)
                 setSubject('')
                 setBody('')
+                setSmsBody('')
                 if (mode === 'choose') setSelected(new Set())
             }
         } catch (err) {
@@ -307,21 +386,61 @@ export default function AdminBroadcast() {
     return (
         <div className="max-w-4xl">
             <AlertDialog open={confirmOpen} onOpenChange={(open) => !sending && setConfirmOpen(open)}>
-                <AlertDialogContent className="max-w-md">
+                <AlertDialogContent className="max-w-lg">
                     <AlertDialogHeader>
-                        <AlertDialogTitle>Send this email?</AlertDialogTitle>
+                        <AlertDialogTitle>Review and send</AlertDialogTitle>
                         <AlertDialogDescription>
-                            "{trimmedSubject}" will be emailed to {recipientLabel}. Each person gets their own copy. This cannot be undone.
+                            {previewData
+                                ? `This goes to ${plural(previewData.recipients, 'employee')} by ${channelsLabel(previewData.channels).toLowerCase()}. Each person gets their own copy. This cannot be undone.`
+                                : 'Review the message before sending.'}
                         </AlertDialogDescription>
                     </AlertDialogHeader>
+                    {previewData && (
+                        <div className="space-y-3 max-h-[60vh] overflow-y-auto text-sm">
+                            {previewData.email && (
+                                <div className="rounded-lg border border-border p-3">
+                                    <p className="font-medium flex items-center gap-2"><Mail className="w-4 h-4" /> Email</p>
+                                    <p className="text-xs text-muted-foreground mt-1">
+                                        {plural(previewData.email.eligible, 'email')} will be sent
+                                        {previewData.email.skipped > 0 && `, ${previewData.email.skipped} skipped`}
+                                    </p>
+                                    <SkipReasons reasons={previewData.email.skipped_reasons} label="Skipped emails" />
+                                    <p className="font-semibold mt-2">{previewData.sample.subject}</p>
+                                    <p className="whitespace-pre-wrap text-sm">{previewData.sample.email}</p>
+                                </div>
+                            )}
+                            {previewData.sms && (
+                                <div className="rounded-lg border border-border p-3">
+                                    <p className="font-medium flex items-center gap-2"><MessageSquareText className="w-4 h-4" /> Text message</p>
+                                    <p className="text-xs text-muted-foreground mt-1">
+                                        {plural(previewData.sms.eligible, 'text')} will be sent
+                                        {previewData.sms.skipped > 0 && `, ${previewData.sms.skipped} skipped`}
+                                        {` · about ${plural(previewData.sms.segments, 'segment')} in total`}
+                                        {previewData.sms.encoding ? ` · ${previewData.sms.encoding === 'GSM-7' ? 'Standard (GSM-7)' : 'Unicode'}` : ''}
+                                    </p>
+                                    <SkipReasons reasons={previewData.sms.skipped_reasons} label="Skipped texts" />
+                                    <p className="whitespace-pre-wrap text-sm bg-muted/30 rounded-lg p-3 mt-2">{previewData.sample.sms}</p>
+                                    {previewData.smsMode === 'mock' && (
+                                        <p className="mt-2 text-xs text-amber-700">Mock mode: texts are simulated and nothing is delivered to phones.</p>
+                                    )}
+                                </div>
+                            )}
+                            {previewData.ignored_ids > 0 && (
+                                <p className="text-xs text-muted-foreground">
+                                    {plural(previewData.ignored_ids, 'selected employee')} no longer completed or no longer in your company, so they are left out.
+                                </p>
+                            )}
+                            <p className="text-xs text-muted-foreground">Sample shown for {previewData.sample.name}.</p>
+                        </div>
+                    )}
                     <div className="flex flex-col sm:flex-row gap-3 pt-2">
                         <Button
                             onClick={send}
-                            disabled={sending}
+                            disabled={sending || !previewData || (previewData.email?.eligible ?? 0) + (previewData.sms?.eligible ?? 0) === 0}
                             className="bg-[var(--primary-color)] hover:bg-[var(--hover-color)] text-white disabled:opacity-50 w-full sm:w-auto"
                         >
                             {sending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Send className="w-4 h-4 mr-2" />}
-                            {sending ? 'Sending...' : 'Send email'}
+                            {sending ? 'Sending...' : 'Send now'}
                         </Button>
                         <Button variant="outline" onClick={() => setConfirmOpen(false)} disabled={sending} className="w-full sm:w-auto">
                             Cancel
@@ -333,7 +452,7 @@ export default function AdminBroadcast() {
             <div className="flex items-center justify-between gap-4 mb-8">
                 <div>
                     <h1 className="text-2xl font-bold">Broadcast</h1>
-                    <p className="text-muted-foreground">Email employees who have completed onboarding, for example to let them know a shift is available.</p>
+                    <p className="text-muted-foreground">Email or text employees who have completed onboarding, for example to let them know a shift is available.</p>
                 </div>
                 <HowDoesThisWork article="broadcast" className="shrink-0" />
             </div>
@@ -394,8 +513,47 @@ export default function AdminBroadcast() {
             </section>
 
             <section className="bg-white rounded-xl border border-border p-6 mb-6">
+                <h2 className="font-semibold mb-4">2. How should it be sent?</h2>
+                <div className="grid gap-3 sm:grid-cols-3">
+                    {CHANNEL_OPTIONS.map((option) => (
+                        <label
+                            key={option.value}
+                            className={`flex items-center gap-3 cursor-pointer rounded-lg border p-4 transition-colors ${channelMode === option.value
+                                ? 'border-[var(--primary-color)] bg-[var(--secondary-bg)]'
+                                : 'border-border hover:border-[var(--primary-color)]'}`}
+                        >
+                            <input
+                                type="radio"
+                                name="channel-mode"
+                                value={option.value}
+                                checked={channelMode === option.value}
+                                onChange={() => setChannelMode(option.value)}
+                                className="sr-only"
+                            />
+                            {option.value === 'email' ? <Mail className="w-5 h-5 text-[var(--primary-color)] shrink-0" />
+                                : option.value === 'sms' ? <MessageSquareText className="w-5 h-5 text-[var(--primary-color)] shrink-0" />
+                                    : <Send className="w-5 h-5 text-[var(--primary-color)] shrink-0" />}
+                            <span className="text-sm font-medium">{option.label}</span>
+                        </label>
+                    ))}
+                </div>
+                {smsUnavailable && (
+                    <p className="mt-3 text-sm text-red-500">Text messages are not available: {smsUnavailable}</p>
+                )}
+                {wantSms && !smsUnavailable && smsInfo?.mode === 'mock' && (
+                    <p className="mt-3 text-sm text-amber-700">Text messages are in mock mode. They are simulated and nothing is delivered to phones.</p>
+                )}
+                {wantSms && !smsUnavailable && (
+                    <p className="mt-3 text-xs text-muted-foreground">
+                        Texts only go to employees who have agreed to receive them and have not replied STOP. Everyone else is skipped.
+                    </p>
+                )}
+            </section>
+
+            {wantEmail && (
+            <section className="bg-white rounded-xl border border-border p-6 mb-6">
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-                    <h2 className="font-semibold">2. Write the message</h2>
+                    <h2 className="font-semibold">3. Write the email</h2>
                     <div className="flex flex-wrap gap-2">
                         {TEMPLATES.map((template) => (
                             <Button key={template.id} type="button" variant="outline" size="sm" onClick={() => applyPreset(template)}>
@@ -458,18 +616,87 @@ export default function AdminBroadcast() {
                 </div>
             </section>
 
+            )}
+
+            {wantSms && (
+                <section className="bg-white rounded-xl border border-border p-6 mb-6">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                        <h2 className="font-semibold">{wantEmail ? '4. Write the text message' : '3. Write the text message'}</h2>
+                        <div className="flex flex-wrap gap-2">
+                            {SMS_TEMPLATES.map((template) => (
+                                <Button key={template.id} type="button" variant="outline" size="sm" onClick={() => applySmsPreset(template)}>
+                                    {template.label}
+                                </Button>
+                            ))}
+                        </div>
+                    </div>
+                    <div className="space-y-4">
+                        <div className="space-y-1.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <Label htmlFor="broadcast-sms">Text message</Label>
+                                <div className="flex flex-wrap items-center gap-2 text-xs">
+                                    <span className="text-muted-foreground">Insert:</span>
+                                    {MERGE_FIELDS.map((field) => (
+                                        <button
+                                            key={field.token}
+                                            type="button"
+                                            onClick={() => insertField(field.token, 'sms')}
+                                            className="rounded-md border border-border px-2 py-0.5 hover:border-[var(--primary-color)] hover:text-[var(--primary-color)]"
+                                        >
+                                            {field.label}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                            <Textarea
+                                id="broadcast-sms"
+                                ref={smsRef}
+                                value={smsBody}
+                                maxLength={maxSmsBody}
+                                onChange={(e) => setSmsBody(e.target.value)}
+                                rows={5}
+                                placeholder="Write your text message..."
+                                className="focus-visible:border-[var(--primary-color)] focus-visible:ring-[var(--primary-color)]/30"
+                            />
+                            <div className="flex flex-wrap justify-between gap-2 text-xs text-muted-foreground">
+                                <span>{smsBody.length}/{maxSmsBody} typed. A sign-off with your company name and "Reply STOP to opt out" is added automatically.</span>
+                                {trimmedSms && (
+                                    <span>
+                                        {smsAnalysis.length} characters sent · {plural(smsAnalysis.segments, 'segment')} each · {smsAnalysis.encoding === 'GSM-7' ? 'Standard (GSM-7)' : 'Unicode'}
+                                        {recipientCount > 0 && ` · about ${plural(smsAnalysis.segments * recipientCount, 'segment')} for ${plural(recipientCount, 'recipient')}`}
+                                    </span>
+                                )}
+                            </div>
+                            {trimmedSms && smsAnalysis.encoding !== 'GSM-7' && (
+                                <p className="text-xs text-amber-700">
+                                    This message has characters (such as emoji or curly quotes) that switch it to Unicode, which fits only 70 characters per segment instead of 160.
+                                </p>
+                            )}
+                        </div>
+                        {trimmedSms && (
+                            <div>
+                                <p className="text-xs font-medium mb-1.5">Preview <span className="text-muted-foreground font-normal">· shown for an employee named {PREVIEW_NAME}</span></p>
+                                <div className="rounded-lg border border-border bg-muted/30 p-4">
+                                    <p className="text-sm whitespace-pre-wrap">{smsPreviewText}</p>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                </section>
+            )}
+
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white rounded-xl border border-border p-6 mb-6">
                 <p className="text-sm">
                     Sending to <span className="font-semibold">{mode === 'all' ? recipientLabel : plural(selected.size, 'selected employee')}</span>
-                    <span className="text-muted-foreground"> · by email</span>
+                    <span className="text-muted-foreground"> · by {channelsLabel(channels).toLowerCase()}</span>
                 </p>
                 <Button
-                    onClick={() => setConfirmOpen(true)}
+                    onClick={openPreview}
                     disabled={!canSend}
                     className="bg-[var(--primary-color)] hover:bg-[var(--hover-color)] text-white disabled:opacity-50"
                 >
-                    <Send className="w-4 h-4 mr-2" />
-                    Send email
+                    {previewing ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Send className="w-4 h-4 mr-2" />}
+                    {previewing ? 'Preparing...' : 'Preview and send'}
                 </Button>
             </div>
 
@@ -482,7 +709,8 @@ export default function AdminBroadcast() {
                         </span>
                     </div>
                     <p className="text-sm"><CountsLine counts={result.counts} /></p>
-                    <SkipReasons reasons={result.counts?.skipped_reasons} />
+                    <SkipReasons reasons={result.counts?.skipped_reasons} label="Skipped emails" />
+                    <SkipReasons reasons={result.counts?.sms_skipped_reasons} label="Skipped texts" />
                     {result.counts?.ignored_ids > 0 && (
                         <p className="mt-1 text-xs text-muted-foreground">
                             {plural(result.counts.ignored_ids, 'selected employee')} no longer completed or no longer in your company, so they were left out.

@@ -12,11 +12,12 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Building2, LogOut, ChevronDown } from 'lucide-react'
+import { Building2, LogOut, ChevronDown, MessageSquareText } from 'lucide-react'
 import { useStudioBodyTheme } from '@/hooks/useStudioBodyTheme'
 
 const navItems = [
     { label: 'Companies', path: '/studio/companies', icon: Building2 },
+    ...(import.meta.env.DEV ? [{ label: 'SMS Testing', path: '/studio/sms-test', icon: MessageSquareText }] : []),
 ]
 
 export default function StudioLayout({ children }) {

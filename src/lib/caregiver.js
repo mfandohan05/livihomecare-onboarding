@@ -75,9 +75,18 @@ export function clearSsoIntent(token) {
   sessionStorage.removeItem(ssoIntentKey(token))
 }
 
-export async function sendVerificationCode(token) {
+export async function loadVerificationOptions(token) {
   const { data, error } = await supabase.functions.invoke('caregiver-send-code', {
-    body: { token }
+    body: { token, action: 'options' }
+  })
+
+  if (error || !data?.sms) return { smsAvailable: false, maskedPhone: null }
+  return { smsAvailable: !!data.sms.available, maskedPhone: data.sms.maskedPhone || null }
+}
+
+export async function sendVerificationCode(token, channel = 'email') {
+  const { data, error } = await supabase.functions.invoke('caregiver-send-code', {
+    body: { token, channel }
   })
 
   if (error) return { success: false, error: 'We could not send the code. Please try again.' }

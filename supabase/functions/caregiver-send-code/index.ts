@@ -7,8 +7,12 @@ import {
   findVerifiableCaregiver,
   firstName,
   generateCode,
+  generateProof,
   hashCode,
+  maskEmail,
 } from '../_shared/caregiverVerification.ts'
+import { smsVerifyOptions } from '../_shared/caregiverSms.ts'
+import { MOCK_VERIFY_CODE, startVerification } from '../_shared/twilioVerify.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -27,11 +31,23 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const { token } = await req.json()
+    const { token, action, channel } = await req.json()
     const supabase = serviceClient()
 
     const caregiver = await findVerifiableCaregiver(supabase, token)
     if (!caregiver) return json({ error: 'Invalid or expired link' }, 404)
+
+    if (action === 'options') {
+      const sms = await smsVerifyOptions(supabase, caregiver)
+      return json({
+        email: { maskedEmail: maskEmail(caregiver.email) },
+        sms: { available: sms.available, maskedPhone: sms.maskedPhone },
+      })
+    }
+
+    if (channel !== undefined && channel !== 'email' && channel !== 'sms') {
+      return json({ success: false, error: 'We could not send the code. Please try again.' })
+    }
 
     const now = Date.now()
     const { data: recent } = await supabase
@@ -56,6 +72,42 @@ Deno.serve(async (req) => {
           error: 'Too many code requests. Please try again later or contact your employer.',
         })
       }
+    }
+
+    if (channel === 'sms') {
+      const sms = await smsVerifyOptions(supabase, caregiver)
+      if (!sms.available || !sms.phone) {
+        return json({ success: false, error: 'Text message verification is not available. Please use email instead.' })
+      }
+
+      const smsCodeHash = await hashCode(caregiver.id, sms.mode === 'mock' ? MOCK_VERIFY_CODE : generateProof())
+      await supabase.from('caregiver_verification_codes').delete().eq('caregiver_id', caregiver.id)
+
+      const { data: smsRow, error: smsInsertError } = await supabase
+        .from('caregiver_verification_codes')
+        .insert({
+          caregiver_id: caregiver.id,
+          code_hash: smsCodeHash,
+          expires_at: new Date(now + CODE_TTL_MS).toISOString(),
+          channel: sms.mode === 'mock' ? 'sms_mock' : 'sms_verify',
+        })
+        .select('id')
+        .single()
+      if (smsInsertError || !smsRow) throw smsInsertError ?? new Error('Failed to store code')
+
+      const started = await startVerification(sms.mode, sms.phone)
+      if (!started.ok) {
+        console.error('caregiver-send-code: sms verification failed', started.errorCode)
+        await supabase.from('caregiver_verification_codes').delete().eq('id', smsRow.id)
+        return json({
+          success: false,
+          error: started.throttled
+            ? 'Too many code requests. Please try again later or contact your employer.'
+            : 'We could not send the code. Please try again or use email.',
+        })
+      }
+
+      return json({ success: true, expiresInSeconds: CODE_TTL_MS / 1000, channel: 'sms', maskedPhone: sms.maskedPhone })
     }
 
     const { data: company } = await supabase
@@ -124,7 +176,7 @@ Deno.serve(async (req) => {
       return json({ success: false, error: 'We could not send the code. Please try again.' })
     }
 
-    return json({ success: true, expiresInSeconds: CODE_TTL_MS / 1000 })
+    return json({ success: true, expiresInSeconds: CODE_TTL_MS / 1000, channel: 'email' })
   } catch (err) {
     console.error('caregiver-send-code failed:', err)
     return json({ success: false, error: 'We could not send the code. Please try again.' }, 500)

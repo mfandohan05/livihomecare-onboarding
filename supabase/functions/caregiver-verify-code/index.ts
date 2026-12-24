@@ -8,6 +8,8 @@ import {
   hashProof,
   timingSafeEqual,
 } from '../_shared/caregiverVerification.ts'
+import { normalizePhoneE164 } from '../_shared/smsText.ts'
+import { checkVerification } from '../_shared/twilioVerify.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -39,7 +41,7 @@ Deno.serve(async (req) => {
 
     const { data: row } = await supabase
       .from('caregiver_verification_codes')
-      .select('id, code_hash, expires_at, attempts, verified_at')
+      .select('*')
       .eq('caregiver_id', caregiver.id)
       .is('verified_at', null)
       .order('created_at', { ascending: false })
@@ -59,8 +61,21 @@ Deno.serve(async (req) => {
 
     if (!claimed?.length) return json(INVALID)
 
-    const submittedHash = await hashCode(caregiver.id, code)
-    if (!timingSafeEqual(submittedHash, row.code_hash)) {
+    let codeAccepted: boolean
+    if (row.channel === 'sms_verify') {
+      const phone = normalizePhoneE164(caregiver.phone)
+      if (!phone) return json(INVALID)
+      const checked = await checkVerification('live', phone, code)
+      if (!checked.ok) {
+        console.error('caregiver-verify-code: sms check failed', checked.errorCode)
+        return json({ success: false, error: 'Could not verify the code. Please try again.' })
+      }
+      codeAccepted = checked.status === 'approved'
+    } else {
+      const submittedHash = await hashCode(caregiver.id, code)
+      codeAccepted = timingSafeEqual(submittedHash, row.code_hash)
+    }
+    if (!codeAccepted) {
       const remaining = MAX_ATTEMPTS - (row.attempts + 1)
       return json({
         success: false,

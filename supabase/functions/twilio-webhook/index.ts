@@ -1,5 +1,6 @@
 import { serviceClient } from '../_shared/caregiverAccess.ts'
 import { normalizePhoneE164 } from '../_shared/smsText.ts'
+import { validTwilioSignature } from '../_shared/twilioSignature.ts'
 
 // Twilio calls this directly, so it cannot carry a Supabase JWT. Deploy with
 // --no-verify-jwt; the X-Twilio-Signature check below is the authentication.
@@ -14,21 +15,6 @@ const xml = () =>
     headers: { 'Content-Type': 'text/xml' },
   })
 
-async function validSignature(url: string, params: URLSearchParams, signature: string, authToken: string) {
-  const keys = [...new Set([...params.keys()])].sort()
-  let data = url
-  for (const k of keys) for (const v of params.getAll(k)) data += k + v
-  const key = await crypto.subtle.importKey(
-    'raw', new TextEncoder().encode(authToken), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']
-  )
-  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(data)))
-  const expected = btoa(String.fromCharCode(...mac))
-  if (expected.length !== signature.length) return false
-  let diff = 0
-  for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ signature.charCodeAt(i)
-  return diff === 0
-}
-
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405 })
 
@@ -38,7 +24,7 @@ Deno.serve(async (req) => {
   if (!authToken || !publicUrl || !signature) return new Response('Forbidden', { status: 403 })
 
   const params = new URLSearchParams(await req.text())
-  if (!(await validSignature(publicUrl, params, signature, authToken))) {
+  if (!(await validTwilioSignature(publicUrl, params, signature, authToken))) {
     return new Response('Forbidden', { status: 403 })
   }
 
