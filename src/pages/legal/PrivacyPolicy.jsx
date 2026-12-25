@@ -23,7 +23,7 @@ export default function PrivacyPolicy() {
     return (
         <LegalLayout
             title="Privacy Policy"
-            updated="November 23, 2026"
+            updated="December 24, 2026"
             intro="This policy explains what information Ready, Set, Onboard! collects, why we collect it, who can see it, and the choices you have. It applies to our website, the employee onboarding portal, and the administrator tools."
             toc={TOC}
         >
@@ -154,6 +154,11 @@ export default function PrivacyPolicy() {
                             ['Formspree', 'Delivering contact form submissions to us.', 'Name, email, company, phone and message.'],
                         ]}
                     />
+                </Sub>
+                <Sub title="Text messaging (SMS)">
+                    <p>
+                        This applies to text messages sent through Ready, Set, Onboard!, operated by MLF Technologies LLC. We do not sell or share your SMS opt-in data or personal information with third parties for marketing purposes.
+                    </p>
                 </Sub>
                 <Sub title="Legal and business reasons">
                     <p>

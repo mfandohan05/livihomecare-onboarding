@@ -12,7 +12,8 @@ const TOC = [
     { id: 'subscriptions', title: 'Subscriptions and billing' },
     { id: 'acceptable-use', title: 'Acceptable use' },
     { id: 'electronic', title: 'Electronic signatures and records' },
-    { id: 'messages', title: 'Emails and text messages' },
+    { id: 'messages', title: 'Emails' },
+    { id: 'sms', title: 'SMS Terms' },
     { id: 'third-party', title: 'Third-party services' },
     { id: 'ip', title: 'Intellectual property' },
     { id: 'privacy', title: 'Privacy' },
@@ -29,7 +30,7 @@ export default function TermsOfService() {
     return (
         <LegalLayout
             title="Terms of Service"
-            updated="November 23, 2026"
+            updated="December 24, 2026"
             intro="These terms govern your use of Ready, Set, Onboard!, including our website, the employee onboarding portal and the administrator tools. Please read them carefully."
             toc={TOC}
         >
@@ -101,9 +102,15 @@ export default function TermsOfService() {
                 </p>
             </Section>
 
-            <Section id="messages" title="Emails and text messages">
+            <Section id="messages" title="Emails">
                 <p>
-                    The Service sends emails such as invitations, verification codes, reminders and notices. If you give your mobile number and consent, your employer may send you text messages through the Service. Message frequency varies, and message and data rates may apply. Reply STOP to opt out or START to opt back in. Consent to texts is not a condition of employment unless your employer states otherwise.
+                    The Service sends emails such as invitations, verification codes, reminders and notices.
+                </p>
+            </Section>
+
+            <Section id="sms" title="SMS Terms">
+                <p>
+                    Ready, Set, Onboard! is operated by MLF Technologies LLC. If you give your mobile number and consent, your employer may send you text messages through Ready, Set, Onboard!. Message frequency varies, and message and data rates may apply. Reply STOP to opt out or START to opt back in. Consent to texts is not a condition of employment unless your employer states otherwise. See our <Link to="/privacy" className="font-semibold underline">Privacy Policy</Link> for how we handle your information.
                 </p>
             </Section>
 
