@@ -110,7 +110,7 @@ export default function TermsOfService() {
 
             <Section id="sms" title="SMS Terms">
                 <p>
-                    Ready, Set, Onboard! is operated by MLF Technologies LLC. If you give your mobile number and consent, your employer may send you text messages through Ready, Set, Onboard!. Message frequency varies, and message and data rates may apply. Reply STOP to opt out or START to opt back in. Consent to texts is not a condition of employment unless your employer states otherwise. See our <Link to="/privacy" className="font-semibold underline">Privacy Policy</Link> for how we handle your information.
+                    Ready, Set, Onboard! is operated by MLF Technologies LLC. If you give your mobile number and consent, your employer may send you text messages through Ready, Set, Onboard!. Message frequency varies, and message and data rates may apply. Reply STOP to opt out, START to opt back in, or HELP for help. Consent to texts is not a condition of employment unless your employer states otherwise. See our <Link to="/privacy" className="font-semibold underline">Privacy Policy</Link> for how we handle your information.
                 </p>
             </Section>
 
