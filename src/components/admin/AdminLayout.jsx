@@ -1,19 +1,15 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, Fragment } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { supabase } from '@/lib/supabase'
-import {
-    NavigationMenu,
-    NavigationMenuItem,
-    NavigationMenuList,
-    NavigationMenuLink,
-} from '@/components/ui/navigation-menu'
 import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
+    DropdownMenuLabel,
+    DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { LayoutDashboard, Users, LogOut, ChevronDown, Map, Logs, Menu, BookOpen, GraduationCap, Loader2, Settings, FileSpreadsheet, Megaphone } from 'lucide-react'
+import { LayoutDashboard, Users, LogOut, ChevronDown, Map, Logs, Menu, BookOpen, GraduationCap, Loader2, Settings, FileSpreadsheet, Megaphone, FolderOpen } from 'lucide-react'
 import { APP_VERSION } from '@/version'
 import { getCachedBranding } from '@/lib/branding'
 import { useCompany } from '@/context/CompanyContext'
@@ -73,18 +69,49 @@ export default function AdminLayout({ children }) {
         navigate('/admin/login')
     }
 
-    const navItems = !hasAccess ? [] : [
-        { label: 'Dashboard', path: '/admin/dashboard', icon: LayoutDashboard },
-        { label: 'Employees', path: '/admin/employees', icon: Users },
-        { label: 'Reports', path: '/admin/reports', icon: FileSpreadsheet },
-        { label: 'Broadcast', path: '/admin/broadcast', icon: Megaphone },
-        { label: 'Caregiver Map', path: '/admin/map', icon: Map },
-        { label: 'Training', path: '/admin/training', icon: GraduationCap },
-        ...(adminRole === 'superadmin' ? [{ label: 'Logs', path: '/admin/logs', icon: Logs }] : []),
-        { label: 'How-To Guide', path: '/admin/help', icon: BookOpen },
+    const navGroups = !hasAccess ? [] : [
+        {
+            label: 'Dashboard',
+            icon: LayoutDashboard,
+            items: [{ label: 'Dashboard', path: '/admin/dashboard', icon: LayoutDashboard }],
+        },
+        {
+            label: 'Team',
+            icon: Users,
+            items: [
+                { label: 'Employees', path: '/admin/employees', icon: Users },
+                { label: 'Caregiver Map', path: '/admin/map', icon: Map },
+                { label: 'Training', path: '/admin/training', icon: GraduationCap },
+                { label: 'Broadcast', path: '/admin/broadcast', icon: Megaphone },
+            ],
+        },
+        {
+            label: 'Records',
+            icon: FolderOpen,
+            items: [
+                { label: 'Reports', path: '/admin/reports', icon: FileSpreadsheet },
+                ...(adminRole === 'superadmin' ? [{ label: 'Logs', path: '/admin/logs', icon: Logs }] : []),
+            ],
+        },
     ]
 
     const isActive = (path) => location.pathname === path || location.pathname.startsWith(path + '/')
+
+    const navClass = (active) => `flex items-center gap-2 px-3 py-2 rounded-md text-sm font-medium cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary-color)] ${active
+        ? 'bg-[var(--secondary-bg)] text-[var(--primary-color)]'
+        : 'text-muted-foreground hover:text-foreground hover:bg-muted'
+        }`
+
+    const renderMenuItem = (item) => (
+        <DropdownMenuItem
+            key={item.path}
+            onClick={() => navigate(item.path)}
+            className={`flex items-center gap-2 cursor-pointer focus:bg-[var(--primary-color)] focus:text-white ${isActive(item.path) ? 'text-[var(--primary-color)]' : ''}`}
+        >
+            <item.icon className="w-4 h-4" />
+            {item.label}
+        </DropdownMenuItem>
+    )
 
     if (loading && !getCachedBranding()?.companyName) {
         return (
@@ -106,31 +133,44 @@ export default function AdminLayout({ children }) {
                         </div>
                     </div>
 
-                    <NavigationMenu className="hidden md:flex">
-                        <NavigationMenuList>
-                            {navItems.map((item) => (
-                                <NavigationMenuItem key={item.path}>
-                                    <NavigationMenuLink
-                                        onClick={() => navigate(item.path)}
-                                        className={`flex items-center gap-2 px-3 py-2 rounded-md text-sm font-medium cursor-pointer transition-colors ${isActive(item.path)
-                                                ? `bg-[var(--secondary-bg)] text-[var(--primary-color)]`
-                                                : 'text-muted-foreground hover:text-foreground hover:bg-muted'
-                                            }`}
-                                    >
-                                        <item.icon className="w-4 h-4" />
-                                        {item.label}
-                                    </NavigationMenuLink>
-                                </NavigationMenuItem>
-                            ))}
-                        </NavigationMenuList>
-                    </NavigationMenu>
+                    <nav aria-label="Main" className="hidden md:flex items-center gap-1">
+                        {navGroups.map((group) => group.items.length === 1 ? (
+                            <button
+                                key={group.label}
+                                type="button"
+                                onClick={() => navigate(group.items[0].path)}
+                                aria-current={isActive(group.items[0].path) ? 'page' : undefined}
+                                className={navClass(isActive(group.items[0].path))}
+                            >
+                                {(() => {
+                                    const Icon = group.items[0].icon
+                                    return <Icon className="w-4 h-4" />
+                                })()}
+                                {group.items[0].label}
+                            </button>
+                        ) : (
+                            <DropdownMenu key={group.label}>
+                                <DropdownMenuTrigger asChild>
+                                    <button type="button" className={navClass(group.items.some((item) => isActive(item.path)))}>
+                                        <group.icon className="w-4 h-4" />
+                                        {group.label}
+                                        <ChevronDown className="w-3 h-3" />
+                                    </button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent className="w-52">
+                                    {group.items.map(renderMenuItem)}
+                                </DropdownMenuContent>
+                            </DropdownMenu>
+                        ))}
+                    </nav>
                 </div>
 
                 <div className="flex items-center gap-1 sm:gap-2 shrink-0">
                     {hasAccess && <button
                         onClick={() => navigate('/admin/help')}
                         aria-label="How-To Guide"
-                        className={`md:hidden flex items-center justify-center w-9 h-9 rounded-md transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary-color)] ${isActive('/admin/help') ? 'bg-[var(--secondary-bg)] text-[var(--primary-color)]' : 'text-muted-foreground hover:text-foreground hover:bg-muted'}`}
+                        title="How-To Guide"
+                        className={`flex items-center justify-center w-9 h-9 rounded-md transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary-color)] ${isActive('/admin/help') ? 'bg-[var(--secondary-bg)] text-[var(--primary-color)]' : 'text-muted-foreground hover:text-foreground hover:bg-muted'}`}
                     >
                         <BookOpen className="w-5 h-5" />
                     </button>}
@@ -145,15 +185,12 @@ export default function AdminLayout({ children }) {
                                 </button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end" className="w-56">
-                                {navItems.map((item) => (
-                                    <DropdownMenuItem
-                                        key={item.path}
-                                        onClick={() => navigate(item.path)}
-                                        className={`flex items-center gap-2 cursor-pointer focus:bg-[var(--primary-color)] focus:text-white ${isActive(item.path) ? 'text-[var(--primary-color)]' : ''}`}
-                                    >
-                                        <item.icon className="w-4 h-4" />
-                                        {item.label}
-                                    </DropdownMenuItem>
+                                {navGroups.map((group, index) => (
+                                    <Fragment key={group.label}>
+                                        {index > 0 && <DropdownMenuSeparator />}
+                                        {group.items.length > 1 && <DropdownMenuLabel>{group.label}</DropdownMenuLabel>}
+                                        {group.items.map(renderMenuItem)}
+                                    </Fragment>
                                 ))}
                             </DropdownMenuContent>
                         </DropdownMenu>
