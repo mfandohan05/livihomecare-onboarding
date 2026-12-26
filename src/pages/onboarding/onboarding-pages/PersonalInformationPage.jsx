@@ -51,8 +51,10 @@ const buildInitialFormData = (initialData, caregiver) => {
 export default function PersonalInformationPage({ stepLabel, onNext, initialData, onChange, isPreview, companyData, caregiver }) {
     const [formData, setFormData] = useState(() => buildInitialFormData(initialData, caregiver))
 
-    const updateField = (field, value) => {
-        setFormData(prev => ({ ...prev, [field]: value }))
+    const updateFields = (fields) => {
+        const updated = { ...formData, ...fields }
+        setFormData(updated)
+        onChange(updated)
     }
 
     useEffect(() => {
@@ -141,14 +143,15 @@ export default function PersonalInformationPage({ stepLabel, onNext, initialData
                             <AddressAutocompleteField
                                 label="Address Line 1"
                                 value={formData.streetAddress}
+                                required
+                                onType={(value) => updateFields({ streetAddress: value })}
                                 onSelect={(parsed) => {
-                                    setFormData(prev => ({
-                                        ...prev,
+                                    updateFields({
                                         streetAddress: parsed.streetAddress,
                                         city: parsed.city,
                                         state: parsed.state,
                                         zip: parsed.zip,
-                                    }))
+                                    })
                                 }}
                             />
                         </div>
@@ -280,14 +283,14 @@ export default function PersonalInformationPage({ stepLabel, onNext, initialData
                             <AddressAutocompleteField
                                 label="Address Line 1"
                                 value={formData.primaryEmergencyStreetAddress}
+                                onType={(value) => updateFields({ primaryEmergencyStreetAddress: value })}
                                 onSelect={(parsed) => {
-                                    setFormData(prev => ({
-                                        ...prev,
+                                    updateFields({
                                         primaryEmergencyStreetAddress: parsed.streetAddress,
                                         primaryEmergencyCity: parsed.city,
                                         primaryEmergencyState: parsed.state,
                                         primaryEmergencyZip: parsed.zip,
-                                    }))
+                                    })
                                 }}
                             />
                         </div>
@@ -427,14 +430,14 @@ export default function PersonalInformationPage({ stepLabel, onNext, initialData
                             <AddressAutocompleteField
                                 label="Address Line 1"
                                 value={formData.secondaryEmergencyStreetAddress}
+                                onType={(value) => updateFields({ secondaryEmergencyStreetAddress: value })}
                                 onSelect={(parsed) => {
-                                    setFormData(prev => ({
-                                        ...prev,
+                                    updateFields({
                                         secondaryEmergencyStreetAddress: parsed.streetAddress,
                                         secondaryEmergencyCity: parsed.city,
                                         secondaryEmergencyState: parsed.state,
                                         secondaryEmergencyZip: parsed.zip,
-                                    }))
+                                    })
                                 }}
                             />
                         </div>

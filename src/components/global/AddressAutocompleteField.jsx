@@ -3,7 +3,7 @@ import { useAddressAutocomplete } from '@/hooks/useAddressAutocomplete'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 
-export default function AddressAutocompleteField({ label = 'Street Address', value, onSelect, onCommit }) {
+export default function AddressAutocompleteField({ label = 'Street Address', value, onSelect, onCommit, onType, required }) {
     const { query, setQuery, suggestions, parseFeature, clearSuggestions } = useAddressAutocomplete()
     const [inputValue, setInputValue] = useState(value || '')
     const [open, setOpen] = useState(false)
@@ -31,6 +31,7 @@ export default function AddressAutocompleteField({ label = 'Street Address', val
         const val = e.target.value
         setInputValue(val)
         setQuery(val)
+        onType?.(val)
     }
 
     const handleBlur = () => {
@@ -52,6 +53,8 @@ export default function AddressAutocompleteField({ label = 'Street Address', val
             <div className="relative">
                 <Input
                     value={inputValue}
+                    required={required}
+                    pattern={required ? '.*\\S.*' : undefined}
                     onChange={handleInputChange}
                     onBlur={handleBlur}
                     onFocus={() => {
