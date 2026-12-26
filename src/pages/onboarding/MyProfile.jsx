@@ -4,6 +4,7 @@ import { ArrowRight, FileText, GraduationCap } from 'lucide-react'
 import { getDocuments } from '@/lib/caregiver'
 import { trainingCaregiver } from '@/lib/training'
 import { Button } from '@/components/ui/button'
+import SmsPreferences from '@/components/sms/SmsPreferences'
 import { documentLabel, formatDateOnly, toDateOnly } from '@/lib/documentExpiration'
 
 const roleLabels = {
@@ -72,6 +73,8 @@ export default function MyProfile() {
                     </Button>
                 </div>
                 )}
+
+                <SmsPreferences caregiver={caregiver} companyName={companyName} />
 
                 {caregiver.source !== 'imported' && (
                     <div className="bg-white rounded-xl border border-border p-4 sm:px-8 shadow-sm flex items-center justify-between gap-3">

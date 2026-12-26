@@ -88,7 +88,7 @@ export const caregiverFaq = {
           answer: [
             'Open the link from your email. You will see a welcome page with your name and a partly hidden version of your email.',
             { ol: [
-              'Tap **Send me a code**. We email a 6-digit code to the address your employer entered for you.',
+              'Tap **Send Code**. We email a 6-digit code to the address your employer entered for you. If a text message option is shown, you can choose it instead.',
               'Type the code and tap **Verify**. The code expires after 5 minutes. If it did not arrive, check Spam or Junk, then tap **Resend code**.',
               'Tap **Continue with Google**, or choose a password. It must be at least 12 characters and include an uppercase letter, a lowercase letter, a number and a symbol. A checklist shows what is still missing.',
               'If you chose a password, type it again to confirm it and tap **Create account & continue**.',

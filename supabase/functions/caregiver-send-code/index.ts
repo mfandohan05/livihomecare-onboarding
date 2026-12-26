@@ -11,6 +11,7 @@ import {
   hashCode,
   maskEmail,
 } from '../_shared/caregiverVerification.ts'
+import { VERIFICATION_CONSENT_VERSION } from '../_shared/smsConsent.ts'
 import { smsVerifyOptions } from '../_shared/caregiverSms.ts'
 import { MOCK_VERIFY_CODE, startVerification } from '../_shared/twilioVerify.ts'
 
@@ -106,6 +107,16 @@ Deno.serve(async (req) => {
             : 'We could not send the code. Please try again or use email.',
         })
       }
+
+      const { error: auditError } = await supabase.from('sms_consent_events').insert({
+        caregiver_id: caregiver.id,
+        company_id: caregiver.company_id,
+        phone: sms.phone,
+        event: 'verification_code_requested',
+        consent_version: VERIFICATION_CONSENT_VERSION,
+        source: 'identity_verification',
+      })
+      if (auditError) console.error('caregiver-send-code: consent audit failed', auditError.message)
 
       return json({ success: true, expiresInSeconds: CODE_TTL_MS / 1000, channel: 'sms', maskedPhone: sms.maskedPhone })
     }

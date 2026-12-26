@@ -22,6 +22,7 @@ import { useCompany } from '@/context/CompanyContext'
 import ExpirationDateDialog from '@/components/global/ExpirationDateDialog'
 import { ExpirationBadge } from '@/components/admin/ExpirationBadge'
 import HowDoesThisWork from '@/components/help/HowDoesThisWork'
+import AdminSmsStatus from '@/components/sms/AdminSmsStatus'
 import AdminCaregiverTraining from '@/components/training/AdminCaregiverTraining'
 import {
     EXPIRATION_REQUIRED_TYPES,
@@ -1552,6 +1553,7 @@ export default function AdminCaregiverDetail() {
                             <div>
                                 <p className="text-muted-foreground">Phone</p>
                                 <p className="font-medium">{formatPhone(caregiver.phone) || '—'}</p>
+                                <AdminSmsStatus caregiverId={caregiver.id} phone={caregiver.phone} />
                             </div>
                             <div>
                                 <p className="text-muted-foreground">Gender</p>

@@ -29,7 +29,7 @@ export default function TermsOfService() {
     return (
         <LegalLayout
             title="Terms of Service"
-            updated="November 23, 2026"
+            updated="December 24, 2026"
             intro="These terms govern your use of Ready, Set, Onboard!, including our website, the employee onboarding portal and the administrator tools. Please read them carefully."
             toc={TOC}
         >
@@ -103,7 +103,13 @@ export default function TermsOfService() {
 
             <Section id="messages" title="Emails and text messages">
                 <p>
-                    The Service sends emails such as invitations, verification codes, reminders and notices. If you give your mobile number and consent, your employer may send you text messages through the Service. Message frequency varies, and message and data rates may apply. Reply STOP to opt out or START to opt back in. Consent to texts is not a condition of employment unless your employer states otherwise.
+                    The Service sends emails such as invitations, verification codes, reminders and notices.
+                </p>
+                <p>
+                    <strong>Ready, Set, Onboard! text notifications.</strong> If you opt in, we send automated text messages about onboarding reminders, document expirations and training. If you ask for a verification code by text, we send a one-time message. Message frequency varies. Message and data rates may apply. Reply STOP to unsubscribe or HELP for help, or email <a className="font-semibold underline" href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>. After STOP, reply START and turn notifications back on in your profile to resume them. Carriers are not liable for delayed or undelivered messages. Consent is not a condition of employment or of using the Service.
+                </p>
+                <p>
+                    Text messages from your employer, such as open shifts, updates and reminders, require separate consent. See our <Link to="/privacy" className="font-semibold underline">Privacy Policy</Link> for how we handle mobile information.
                 </p>
             </Section>
 

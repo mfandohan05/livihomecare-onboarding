@@ -6,6 +6,10 @@ import { UserRound } from 'lucide-react'
 import { formatPhone, formatZip, formatDOB, splitName } from '@/lib/formUtils'
 import StateSelect from '@/components/global/StateSelect'
 import AddressAutocompleteField from '@/components/global/AddressAutocompleteField'
+import SmsConsentSection from '@/components/sms/SmsConsentSection'
+import { employerDisclosure, loadSmsStatus, saveEmployerConsent, saveSmsConsent } from '@/lib/smsConsent'
+import { normalizePhoneE164 } from '@/lib/smsText'
+import { toast } from 'sonner'
 
 const buildInitialFormData = (initialData, caregiver) => {
     const data = initialData || {}
@@ -21,6 +25,10 @@ const buildInitialFormData = (initialData, caregiver) => {
         primaryPhone: data.primaryPhone || caregiver?.phone || '',
         secondaryPhone: data.secondaryPhone || '',
         email: data.email || caregiver?.email || '',
+        smsConsent: data.smsConsent,
+        smsConsentPhone: data.smsConsentPhone,
+        employerSmsConsent: data.employerSmsConsent,
+        employerSmsPhone: data.employerSmsPhone,
 
         primaryEmergencyLastName: '',
         primaryEmergencyFirstName: '',
@@ -48,11 +56,57 @@ const buildInitialFormData = (initialData, caregiver) => {
     }
 }
 
-export default function PersonalInformationPage({ stepLabel, onNext, initialData, onChange, isPreview, companyData, caregiver }) {
+export default function PersonalInformationPage({ stepLabel, onNext, initialData, onChange, isPreview, companyData, caregiver, previewSmsStatus }) {
     const [formData, setFormData] = useState(() => buildInitialFormData(initialData, caregiver))
 
-    const updateField = (field, value) => {
-        setFormData(prev => ({ ...prev, [field]: value }))
+    const [smsStatus, setSmsStatus] = useState(previewSmsStatus ?? null)
+    const [smsError, setSmsError] = useState(null)
+    const [saving, setSaving] = useState(false)
+
+    useEffect(() => {
+        if (isPreview || previewSmsStatus || !caregiver?.company_id) return
+        let cancelled = false
+        loadSmsStatus(caregiver.company_id).then((data) => {
+            if (!cancelled) setSmsStatus(data)
+        })
+        return () => { cancelled = true }
+    }, [isPreview, previewSmsStatus, caregiver?.company_id])
+
+    const mobile = normalizePhoneE164(formData.primaryPhone)
+    const blocked = !!smsStatus?.blocked && mobile === normalizePhoneE164(caregiver?.phone)
+    const smsChecked = !blocked && (
+        formData.smsConsent === undefined
+            ? smsStatus?.status === 'subscribed' && smsStatus.phone === mobile
+            : formData.smsConsent && formData.smsConsentPhone === mobile
+    )
+    const numberChanged = !smsChecked && !!formData.smsConsentPhone && formData.smsConsentPhone !== mobile
+
+    const employerChecked = !blocked && (
+        formData.employerSmsConsent === undefined
+            ? smsStatus?.employerStatus === 'subscribed' && mobile === normalizePhoneE164(caregiver?.phone)
+            : formData.employerSmsConsent && formData.employerSmsPhone === mobile
+    )
+
+    const toggleEmployerConsent = (value) => {
+        if (value && !mobile) {
+            setSmsError('Enter a valid US mobile number to receive text messages.')
+            return
+        }
+        setSmsError(null)
+        const updated = { ...formData, employerSmsConsent: value, employerSmsPhone: mobile }
+        setFormData(updated)
+        onChange(updated)
+    }
+
+    const toggleSmsConsent = (value) => {
+        if (value && !mobile) {
+            setSmsError('Enter a valid US mobile number to receive text messages.')
+            return
+        }
+        setSmsError(null)
+        const updated = { ...formData, smsConsent: value, smsConsentPhone: mobile }
+        setFormData(updated)
+        onChange(updated)
     }
 
     useEffect(() => {
@@ -71,12 +125,47 @@ export default function PersonalInformationPage({ stepLabel, onNext, initialData
 
 
         const updated = { ...formData, [name]: value }
+        if (name === 'primaryPhone') {
+            setSmsError(null)
+            if (updated.smsConsent && normalizePhoneE164(value) !== updated.smsConsentPhone) {
+                updated.smsConsent = false
+            }
+            if (updated.employerSmsConsent && normalizePhoneE164(value) !== updated.employerSmsPhone) {
+                updated.employerSmsConsent = false
+            }
+        }
         setFormData(updated)
         onChange(updated)
     }
 
-    const handleSubmit = (e) => {
+    const saveSms = async () => {
+        const data = await saveSmsConsent({
+            companyId: caregiver.company_id,
+            consent: smsChecked,
+            phone: formData.primaryPhone,
+            source: 'onboarding',
+        })
+        const employer = data.ok && data.employerAvailable
+            ? await saveEmployerConsent({ companyId: caregiver.company_id, consent: employerChecked, phone: formData.primaryPhone })
+            : data
+        const wanted = smsChecked || employerChecked
+            || smsStatus?.status === 'subscribed' || smsStatus?.employerStatus === 'subscribed'
+        if (!employer.ok && wanted) {
+            toast.error(employer.blocked
+                ? employer.error
+                : 'We could not save your text message preference. You can update it later from My Profile.')
+        }
+    }
+
+    const handleSubmit = async (e) => {
         e.preventDefault()
+        if (smsChecked || employerChecked) {
+            setSaving(true)
+            await saveSms()
+            setSaving(false)
+        } else {
+            saveSms()
+        }
         onNext()
     }
 
@@ -96,7 +185,7 @@ export default function PersonalInformationPage({ stepLabel, onNext, initialData
     }
 
     return (
-        <div className="max-w-2xl mx-auto py-16 px-8">
+        <div className="max-w-2xl mx-auto py-16 px-4 sm:px-8">
             <div className="flex items-center gap-2 mb-2">
                 <UserRound className="w-5 h-5 text-[var(--primary-color)]" />
                 <span className="text-[var(--primary-color)] font-medium">{stepLabel}</span>
@@ -205,32 +294,58 @@ export default function PersonalInformationPage({ stepLabel, onNext, initialData
                             </div>
                         </div>
 
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div id="mobile-phone" className="space-y-3">
                             <div className="space-y-2">
-                                <Label htmlFor="primaryPhone">Primary phone</Label>
+                                <Label htmlFor="primaryPhone">Mobile phone number</Label>
                                 <Input
                                     id="primaryPhone"
                                     name="primaryPhone"
                                     type="tel"
                                     inputMode="tel"
+                                    autoComplete="tel"
                                     placeholder="(704) 555-0123"
                                     value={formData.primaryPhone}
                                     onChange={handleChange}
                                     required
                                 />
                             </div>
-                            <div className="space-y-2">
-                                <Label htmlFor="secondaryPhone">Secondary phone</Label>
-                                <Input
-                                    id="secondaryPhone"
-                                    name="secondaryPhone"
-                                    type="tel"
-                                    inputMode="tel"
-                                    placeholder="(704) 555-0456"
-                                    value={formData.secondaryPhone}
-                                    onChange={handleChange}
+                            <SmsConsentSection
+                                checked={smsChecked}
+                                onCheckedChange={toggleSmsConsent}
+                                disabled={blocked}
+                                error={smsError}
+                                notice={
+                                    blocked
+                                        ? 'This number replied STOP. Reply START to our last text message before subscribing again.'
+                                        : numberChanged
+                                            ? 'Your number changed. Check the box to receive texts at the new number.'
+                                            : null
+                                }
+                            />
+                            {smsStatus?.employerAvailable && (
+                                <SmsConsentSection
+                                    id="employerSmsConsent"
+                                    heading={`Shifts and updates from ${companyData.company_name}`}
+                                    disclosure={employerDisclosure(companyData.company_name)}
+                                    optionalText="Optional and separate from the notifications above. Not a condition of employment."
+                                    checked={employerChecked}
+                                    onCheckedChange={toggleEmployerConsent}
+                                    disabled={blocked}
                                 />
-                            </div>
+                            )}
+                        </div>
+
+                        <div className="space-y-2">
+                            <Label htmlFor="secondaryPhone">Secondary phone</Label>
+                            <Input
+                                id="secondaryPhone"
+                                name="secondaryPhone"
+                                type="tel"
+                                inputMode="tel"
+                                placeholder="(704) 555-0456"
+                                value={formData.secondaryPhone}
+                                onChange={handleChange}
+                            />
                         </div>
 
                         <div className="space-y-2">
@@ -542,6 +657,7 @@ export default function PersonalInformationPage({ stepLabel, onNext, initialData
 
                 <Button
                     type="submit"
+                    disabled={saving}
                     className="bg-[var(--primary-color)] hover:bg-[var(--hover-color)] text-white px-8"
                 >
                     Save & Continue

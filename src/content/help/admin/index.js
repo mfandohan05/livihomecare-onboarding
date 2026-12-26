@@ -81,7 +81,7 @@ export const adminHelp = {
           whenToUse: ['Use this when an employee is stuck at the start, or cannot get back in.'],
           steps: [
             'The employee opens the link and sees "Welcome, (first name)" with a partly hidden version of their email.',
-            'They select **Send me a code**. A 6-digit code is emailed to them. It expires after 5 minutes and works once.',
+            'They select **Send Code**. A 6-digit code is emailed to them, or texted if they choose the text message option. It expires after 5 minutes and works once.',
             'They type the code and select **Verify**. If it expired or never arrived, they select **Resend code**.',
             'They create their account with **Continue with Google**, or by choosing a password and selecting **Create account & continue**. A password must be at least 12 characters and include an uppercase letter, a lowercase letter, a number and a symbol. A checklist shows what is still missing as they type.',
             'Later they use the **Employee Sign In** page with their email and password, or **Continue with Google**.',

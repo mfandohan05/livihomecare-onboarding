@@ -1,16 +1,29 @@
 import { useEffect, useState } from 'react'
 import { loadVerificationOptions, sendVerificationCode, verifyVerificationCode } from '@/lib/caregiver'
 import LoginShell from '@/components/auth/LoginShell'
+import LegalLinks from '@/components/sms/LegalLinks'
 
-export default function VerifyIdentity({ token, firstName, companyName, maskedEmail, imported, onVerified }) {
+function SmsCodeDisclosure({ maskedPhone, action }) {
+    return (
+        <div id="sms-code-disclosure" className="space-y-2 text-sm text-[var(--lr-text-2)]">
+            <p>
+                By selecting “{action}”, you agree to receive a one-time text message from Ready, Set, Onboard! with a verification code at <span className="whitespace-nowrap">{maskedPhone}</span>. Message and data rates may apply. Reply STOP to opt out or HELP for help.
+            </p>
+            <p>This is a one-time code only. It does not sign you up for text message notifications.</p>
+            <LegalLinks className="text-[var(--lr-navy)]" />
+        </div>
+    )
+}
+
+export default function VerifyIdentity({ token, firstName, companyName, maskedEmail, imported, onVerified, previewSmsOption, previewChannel }) {
     const [codeSent, setCodeSent] = useState(false)
     const [code, setCode] = useState('')
     const [sending, setSending] = useState(false)
     const [verifying, setVerifying] = useState(false)
     const [cooldown, setCooldown] = useState(0)
     const [error, setError] = useState(null)
-    const [channel, setChannel] = useState('email')
-    const [smsOption, setSmsOption] = useState({ smsAvailable: false, maskedPhone: null })
+    const [channel, setChannel] = useState(previewChannel || 'email')
+    const [smsOption, setSmsOption] = useState(previewSmsOption || { smsAvailable: false, maskedPhone: null })
 
     useEffect(() => {
         if (cooldown <= 0) return
@@ -19,18 +32,18 @@ export default function VerifyIdentity({ token, firstName, companyName, maskedEm
     }, [cooldown])
 
     useEffect(() => {
+        if (previewSmsOption) return
         let cancelled = false
         loadVerificationOptions(token).then((options) => {
             if (!cancelled) setSmsOption(options)
         })
         return () => { cancelled = true }
-    }, [token])
+    }, [token, previewSmsOption])
 
-    const handleSend = async (nextChannel = channel) => {
+    const handleSend = async () => {
         setSending(true)
         setError(null)
-        setChannel(nextChannel)
-        const result = await sendVerificationCode(token, nextChannel)
+        const result = await sendVerificationCode(token, channel)
         setSending(false)
 
         if (!result?.success) {
@@ -71,41 +84,53 @@ export default function VerifyIdentity({ token, firstName, companyName, maskedEm
         >
             {!codeSent ? (
                 <div className="space-y-5">
-                    <div>
-                        <p className="text-sm font-semibold text-[var(--lr-navy)]">Email</p>
-                        <p className="mt-1 break-all font-medium text-[var(--lr-text)]">{maskedEmail}</p>
-                        <p className="lr-muted mt-1 text-sm">We'll email a 6-digit code to this address.</p>
-                    </div>
-
-                    {smsOption.smsAvailable && (
+                    {smsOption.smsAvailable ? (
+                        <fieldset className="space-y-3">
+                            <legend className="mb-3 text-sm font-semibold text-[var(--lr-navy)]">How should we send your code?</legend>
+                            {[
+                                { value: 'email', title: 'Email', detail: maskedEmail },
+                                { value: 'sms', title: 'Text message', detail: smsOption.maskedPhone },
+                            ].map((option) => (
+                                <label
+                                    key={option.value}
+                                    className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-4 ${channel === option.value ? 'border-[var(--lr-navy)] bg-[var(--lr-surface)]' : 'border-[var(--lr-line)]'}`}
+                                >
+                                    <input
+                                        type="radio"
+                                        name="channel"
+                                        value={option.value}
+                                        checked={channel === option.value}
+                                        onChange={() => { setChannel(option.value); setError(null) }}
+                                        className="mt-1 size-4 accent-[var(--lr-navy)]"
+                                    />
+                                    <span className="min-w-0">
+                                        <span className="block text-sm font-semibold text-[var(--lr-navy)]">{option.title}</span>
+                                        <span className="block break-all font-medium text-[var(--lr-text)]">{option.detail}</span>
+                                    </span>
+                                </label>
+                            ))}
+                        </fieldset>
+                    ) : (
                         <div>
-                            <p className="text-sm font-semibold text-[var(--lr-navy)]">Text message</p>
-                            <p className="mt-1 font-medium text-[var(--lr-text)]">{smsOption.maskedPhone}</p>
-                            <p className="lr-muted mt-1 text-sm">Or we can text a 6-digit code to the phone number your employer has on file. Message and data rates may apply.</p>
+                            <p className="text-sm font-semibold text-[var(--lr-navy)]">Email</p>
+                            <p className="mt-1 break-all font-medium text-[var(--lr-text)]">{maskedEmail}</p>
+                            <p className="lr-muted mt-1 text-sm">We'll email a 6-digit code to this address.</p>
                         </div>
                     )}
 
                     {error && <p role="alert" className="lr-error">{error}</p>}
 
+                    {channel === 'sms' && <SmsCodeDisclosure maskedPhone={smsOption.maskedPhone} action="Send Code" />}
+
                     <button
                         type="button"
-                        onClick={() => handleSend('email')}
+                        onClick={handleSend}
                         disabled={sending || cooldown > 0}
+                        aria-describedby={channel === 'sms' ? 'sms-code-disclosure' : undefined}
                         className="lr-btn lr-btn-primary w-full"
                     >
-                        {sending && channel === 'email' ? 'Sending...' : cooldown > 0 ? `Email me a code (${cooldown}s)` : smsOption.smsAvailable ? 'Email me a code' : 'Send me a code'}
+                        {sending ? 'Sending...' : cooldown > 0 ? `Send Code (${cooldown}s)` : 'Send Code'}
                     </button>
-
-                    {smsOption.smsAvailable && (
-                        <button
-                            type="button"
-                            onClick={() => handleSend('sms')}
-                            disabled={sending || cooldown > 0}
-                            className="lr-btn lr-btn-tonal w-full"
-                        >
-                            {sending && channel === 'sms' ? 'Sending...' : cooldown > 0 ? `Text me a code (${cooldown}s)` : 'Text me a code'}
-                        </button>
-                    )}
                 </div>
             ) : (
                 <form onSubmit={handleVerify} className="space-y-5">
@@ -139,9 +164,11 @@ export default function VerifyIdentity({ token, firstName, companyName, maskedEm
                         {verifying ? 'Verifying...' : 'Verify'}
                     </button>
 
+                    {channel === 'sms' && <SmsCodeDisclosure maskedPhone={smsOption.maskedPhone} action="Resend code" />}
+
                     <button
                         type="button"
-                        onClick={() => handleSend(channel)}
+                        onClick={handleSend}
                         disabled={sending || cooldown > 0}
                         className="mx-auto block text-sm font-medium text-[var(--lr-text-2)] hover:text-[var(--lr-navy)] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:text-[var(--lr-text-2)]"
                     >

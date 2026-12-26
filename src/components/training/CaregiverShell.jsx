@@ -3,6 +3,7 @@ import { Loader2 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { Button } from '@/components/ui/button'
 import companyLogo from '@/assets/logo.png'
+import SmsSignupBanner from '@/components/sms/SmsSignupBanner'
 import { useCompletedCaregiver } from '@/hooks/useCompletedCaregiver'
 import { clearActiveCompany } from '@/lib/caregiver'
 
@@ -77,6 +78,7 @@ export default function CaregiverShell() {
                         <Button variant="outline" size="sm" onClick={handleSignOut}>Sign out</Button>
                     </div>
                 </div>
+                <SmsSignupBanner key={state.caregiver.id} caregiver={state.caregiver} />
                 <Outlet context={state} />
             </div>
         </div>

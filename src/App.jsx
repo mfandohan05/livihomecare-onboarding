@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import Landing from './pages/marketing/Landing'
 import Login from './pages/Login'
 import PrivacyPolicy from './pages/legal/PrivacyPolicy'
@@ -55,6 +55,8 @@ import { Navigate } from 'react-router-dom';
 
 import { Outlet } from 'react-router-dom'
 import { CompanyProvider } from './context/CompanyContext';
+
+const SmsConsentPreview = import.meta.env.DEV ? lazy(() => import('./pages/dev/SmsConsentPreview')) : null
 
 function AdminLayoutWrapper() {
     return (
@@ -154,6 +156,7 @@ function App() {
                     <Route path="companies/:id/training" element={<StudioTrainings />} />
                     <Route path="companies/:id/training/:trainingId" element={<StudioTrainingEditor />} />
                 </Route>
+                {import.meta.env.DEV && <Route path="/dev/sms-consent/:screen" element={<Suspense fallback={null}><SmsConsentPreview /></Suspense>} />}
                 <Route path="*" element={<NotFound />} />
             </Routes>
         </BrowserRouter>

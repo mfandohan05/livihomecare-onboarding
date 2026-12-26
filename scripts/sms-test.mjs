@@ -7,7 +7,7 @@ import { createHmac } from 'node:crypto'
 import { transformWithOxc } from 'vite'
 
 const SHARED = 'supabase/functions/_shared/'
-const MODULES = ['twilio', 'sms', 'smsText', 'twilioVerify', 'twilioSignature', 'broadcastPlan', 'rateLimit']
+const MODULES = ['twilio', 'sms', 'smsText', 'twilioVerify', 'twilioSignature', 'broadcastPlan', 'rateLimit', 'smsConsent']
 
 const env = {}
 globalThis.Deno = { env: { get: (name) => env[name] } }
@@ -46,7 +46,7 @@ const check = async (name, fn) => {
 }
 
 const { dir, loaded } = await loadAll()
-const { sms, smsText, twilioVerify, twilioSignature, broadcastPlan, rateLimit, twilio } = { ...loaded }
+const { sms, smsText, twilioVerify, twilioSignature, broadcastPlan, rateLimit, smsConsent, twilio } = { ...loaded }
 
 try {
   await check('GSM-7 and Unicode detection with segment counts', () => {
@@ -262,6 +262,48 @@ try {
   await check('phone masking and no credential leakage in redaction', () => {
     assert.equal(twilio.maskPhone('+19195550123'), '***-***-0123')
     assert.ok(!twilio.redactMessage('call +19195550123').includes('9195550123'))
+  })
+
+  await check('notification consent status is tied to the current phone and STOP', () => {
+    const { consentStatus } = smsConsent
+    const row = { sms_consent: true, sms_consent_phone: '+19195550101', sms_opted_out_at: null }
+    assert.equal(consentStatus(null, '919-555-0101', false), 'not_subscribed')
+    assert.equal(consentStatus(row, '(919) 555-0101', false), 'subscribed')
+    assert.equal(consentStatus(row, '919-555-0102', false), 'not_subscribed')
+    assert.equal(consentStatus(row, '919-555-0101', true), 'opted_out')
+    assert.equal(consentStatus({ ...row, sms_consent: false, sms_opted_out_at: 'x' }, '919-555-0101', false), 'opted_out')
+    assert.equal(consentStatus({ ...row, sms_consent: false }, '919-555-0101', false), 'not_subscribed')
+  })
+
+  await check('consent changes need an explicit grant, a valid phone, current wording and no STOP', () => {
+    const { planConsentChange, NOTIFICATION_CONSENT_VERSION: version } = smsConsent
+    const ask = { consent: true, phone: '919-555-0101', version, source: 'onboarding' }
+    const row = { sms_consent: true, sms_consent_phone: '+19195550101', sms_consent_version: version }
+    assert.equal(planConsentChange(null, '919-555-0101', false, ask).write, 'grant')
+    assert.equal(planConsentChange(row, '919-555-0101', false, ask).write, 'none')
+    assert.ok(planConsentChange(null, null, false, { ...ask, phone: '123' }).error)
+    assert.ok(planConsentChange(null, null, false, { ...ask, version: 'old' }).error)
+    assert.equal(planConsentChange(row, '919-555-0101', true, ask).blocked, true)
+    const moved = planConsentChange(row, '919-555-0101', false, { ...ask, phone: '919-555-0102' })
+    assert.deepEqual([moved.write, moved.newPhone], ['grant', '+19195550102'])
+    const declined = planConsentChange(null, '919-555-0101', false, { ...ask, consent: false, phone: 'bad' })
+    assert.deepEqual([declined.write, declined.newPhone], ['none', null])
+    assert.equal(planConsentChange(row, '919-555-0101', false, { ...ask, consent: false }).write, 'withdraw')
+    const profile = planConsentChange(null, '919-555-0101', false, { ...ask, consent: false, phone: '919-555-0103', source: 'profile' })
+    assert.deepEqual([profile.write, profile.newPhone], ['none', '+19195550103'])
+  })
+
+  await check('browser and server consent versions match and verification is separate', async () => {
+    const browser = await readFile('src/lib/smsConsent.js', 'utf8')
+    assert.ok(browser.includes(`NOTIFICATION_CONSENT_VERSION = '${smsConsent.NOTIFICATION_CONSENT_VERSION}'`))
+    assert.notEqual(smsConsent.NOTIFICATION_CONSENT_VERSION, smsConsent.VERIFICATION_CONSENT_VERSION)
+    assert.ok(browser.includes(`EMPLOYER_CONSENT_VERSION = '${smsConsent.EMPLOYER_CONSENT_VERSION}'`))
+    assert.equal(smsConsent.employerStatus(null, false), 'not_subscribed')
+    assert.equal(smsConsent.employerStatus({ status: 'opted_in' }, false), 'subscribed')
+    assert.equal(smsConsent.employerStatus({ status: 'opted_in' }, true), 'opted_out')
+    assert.equal(smsConsent.employerStatus({ status: 'opted_out' }, false), 'opted_out')
+    const sendCode = await readFile('supabase/functions/caregiver-send-code/index.ts', 'utf8')
+    assert.ok(!sendCode.includes('sms_notification_consent'))
   })
 
   console.log(`Passed ${results.length} checks:\n- ${results.join('\n- ')}`)
