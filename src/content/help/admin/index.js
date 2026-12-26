@@ -430,7 +430,7 @@ export const adminHelp = {
           steps: [
             'Open **Team** in the top bar, choose **Training**, then select **New training**. Your platform administrator can also manage trainings from Studio, under your company.',
             'Fill in the **Basics**: title, description, minimum passing score, due date, and who sees it.',
-            'Under **Slides**, select **Add slide**. Give each slide any mix of a title, text, an image and a video link.',
+            'Under **Slides**, select **Add slide**. Give each slide any mix of a title, text, an image and a video link. Use the toolbar above the text box to format it (headings, lists, colors, links and more), or paste from Word or Google Docs.',
             'Under **Quiz questions**, select **Add question**, type the question and its options, and pick the correct answer.',
             'Turn on **Published** and select **Save training**.',
           ],

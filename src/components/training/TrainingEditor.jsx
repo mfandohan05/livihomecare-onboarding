@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Progress } from '@/components/ui/progress'
 import {
     Dialog,
@@ -32,6 +33,8 @@ import {
     trainingAdmin,
     trainingImageUrl,
 } from '@/lib/training'
+
+const RichTextEditor = lazy(() => import('@/components/training/RichTextEditor'))
 
 const newSlide = () => ({ key: crypto.randomUUID(), title: '', body: '', image_path: '', video_url: '' })
 const newQuestion = () => ({ key: crypto.randomUUID(), question_text: '', options: ['', ''], correct_answer_index: 0 })
@@ -100,8 +103,13 @@ function SlideEditor({ slide, index, total, companyId, onChange, onMove, onRemov
             </div>
             <div className="space-y-1.5">
                 <Label>Text (optional)</Label>
-                <Textarea value={slide.body} onChange={(e) => onChange({ body: e.target.value })} rows={5} />
-                <p className="text-xs text-muted-foreground">Leave a blank line between paragraphs.</p>
+                <Suspense fallback={<Skeleton className="h-52 w-full" />}>
+                    <RichTextEditor
+                        value={slide.body}
+                        onChange={(body) => onChange({ body })}
+                        label={`Slide ${index + 1} text`}
+                    />
+                </Suspense>
             </div>
             <div className="space-y-1.5">
                 <Label>Image (optional)</Label>
