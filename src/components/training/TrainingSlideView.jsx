@@ -1,6 +1,11 @@
 import { parseVideoUrl, trainingImageUrl } from '@/lib/training'
+import { isRichText, sanitizeRichText } from '@/lib/richText'
 
 function SlideBody({ text }) {
+    if (isRichText(text)) {
+        return <div className="rich-text" dangerouslySetInnerHTML={{ __html: sanitizeRichText(text) }} />
+    }
+
     const paragraphs = text.split(/\n\s*\n/).filter((p) => p.trim())
     return (
         <div className="space-y-3">

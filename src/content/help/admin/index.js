@@ -17,7 +17,7 @@ export const adminHelp = {
           ],
           steps: [
             'Go to the admin sign-in page and enter your email and password.',
-            'You land on the **Dashboard**. Use the top bar to move between Dashboard, Employees, Caregiver Map and (if you are a superadmin) Logs.',
+            'You land on the **Dashboard**. Use the top bar to move around: **Dashboard**, **Team** (Employees, Caregiver Map, Training, Broadcast) and **Records** (Reports and Logs). If you are not a superadmin, you see **Reports** in place of **Records**. The book icon on the right opens this guide.',
             'When you are done, open the menu with your name and choose **Sign out**.',
           ],
           details: [
@@ -428,9 +428,9 @@ export const adminHelp = {
           summary: 'Build slides and a quiz, set the passing score and due date, and publish.',
           whenToUse: ['Use this to add a new training for your employees, or to change an existing one.'],
           steps: [
-            'Select **Training** in the top bar, then **New training**. Your platform administrator can also manage trainings from Studio, under your company.',
+            'Open **Team** in the top bar, choose **Training**, then select **New training**. Your platform administrator can also manage trainings from Studio, under your company.',
             'Fill in the **Basics**: title, description, minimum passing score, due date, and who sees it.',
-            'Under **Slides**, select **Add slide**. Give each slide any mix of a title, text, an image and a video link.',
+            'Under **Slides**, select **Add slide**. Give each slide any mix of a title, text, an image and a video link. Use the toolbar above the text box to format it (headings, lists, colors, links and more), or paste from Word or Google Docs.',
             'Under **Quiz questions**, select **Add question**, type the question and its options, and pick the correct answer.',
             'Turn on **Published** and select **Save training**.',
           ],
@@ -459,7 +459,7 @@ export const adminHelp = {
           summary: 'See who has finished, and record training an employee already did.',
           whenToUse: ['Use this to check an employee\'s training, or when they already completed a training before using the platform.'],
           steps: [
-            'Open **Employees** and select a person who has completed onboarding.',
+            'Open **Team**, then **Employees**, and select a person who has completed onboarding.',
             'Find the **Training** panel. Each training shows its status marker and due date.',
             'To record training they already did, select **Mark complete** and confirm.',
             'To let them take it again, select **Reset** on a passed training and confirm.',
@@ -528,7 +528,7 @@ export const adminHelp = {
           popular: true,
           whenToUse: ['Use this when someone has accepted a job and you want them to start onboarding.'],
           steps: [
-            'Go to **Employees** and select **+ New Employee**.',
+            'Go to **Team**, then **Employees**, and select **+ New Employee**.',
             'Fill in **Full name**, **Email**, **Phone** and **Gender**. Employee ID is optional.',
             'Choose the **Role**, then fill in **Position title**, **Job description** (a short title) and **Employment type**.',
             'Enter the **Pay rate ($/hr)**. Companion pay rate is optional.',
@@ -562,7 +562,7 @@ export const adminHelp = {
           summary: 'Add employees who were already onboarded elsewhere, from a spreadsheet.',
           whenToUse: ['Use this when you have employees who started before you used RSOnboard and you want to manage their documents and training here. They skip onboarding.'],
           steps: [
-            'Go to **Employees** and select **Import Employee**.',
+            'Go to **Team**, then **Employees**, and select **Import Employee**.',
             'In step 1, select **Download CSV template** and open it in Excel or Google Sheets. The window lists what to enter in each column.',
             'Fill in one employee per row. Keep the first row (the column names) exactly as it is.',
             'Save the file as **CSV**. In step 2, select **Choose CSV file...** and pick it.',
@@ -654,7 +654,7 @@ export const adminHelp = {
           summary: 'Download an Excel or CSV file with the details or document expirations of the employees you choose.',
           whenToUse: ['Use this when you need a roster, a list of expiring documents, or the details of several employees in one spreadsheet.'],
           steps: [
-            'Open **Reports** in the top menu.',
+            'Open **Records** in the top bar and choose **Reports**. If you are not a superadmin, select **Reports** directly.',
             'Under **1. Choose a report**, pick **Basic roster**, **Compliance status** or **Full employee details**. Under **Columns to include**, tick the columns you want in the file. All of them are ticked to start; use **Select all** or **Clear** to change many at once. Each report remembers its own choice while you stay on the page.',
             'Under **2. Choose employees**, search by name or email, and filter by status or role. Tick the employees you want, tick **Select this page**, or select **Select all N matching** to take everyone who matches your filters. Your selection stays when you change pages or filters. Select **Show selected** to review everyone you have picked, and **Back to all employees** to return.',
             'Select **Download Excel (.xlsx)** for a formatted spreadsheet, or **Download CSV** for a plain file. The file downloads to your computer.',
@@ -690,7 +690,7 @@ export const adminHelp = {
           summary: 'Send one email to everyone who has completed onboarding, to a few people, or to one person.',
           whenToUse: ['Use this to let employees know a shift is available, or to send them a general update.'],
           steps: [
-            'Open **Broadcast** in the top menu. To email one person, you can also open their page and select **Send message**.',
+            'Open **Team** in the top bar and choose **Broadcast**. To email one person, you can also open their page and select **Send message**.',
             'Under **1. Choose recipients**, pick **All completed employees**, or **Choose employees** and tick the people you want. Search by name or email and filter by role. **Select all N** takes everyone who matches the search.',
             'Under **2. Write the message**, type a subject and message, or start from the **Shift available** or **General update** template. Use **First name** and **Company name** to insert a field that is filled in for each person.',
             'Check the **Preview**, then select **Send email** and confirm.',
@@ -724,7 +724,7 @@ export const adminHelp = {
           summary: 'Search, filter by status, role, documents and skills.',
           whenToUse: ['Use this to find one person quickly, or to build a list such as "everyone in progress" or "documents expiring".'],
           steps: [
-            'Go to **Employees**.',
+            'Go to **Team**, then **Employees**.',
             'Type in the search box ("Search by name or email...") to find a person.',
             'Use the filters: **Status**, **Role**, **Document** and **Skills**. You can combine them.',
             'For **Skills**, tick the skills you need and select **Apply**. Use **Clear all** to start over.',
@@ -755,7 +755,7 @@ export const adminHelp = {
           popular: true,
           whenToUse: ['Use this to review someone\'s progress and paperwork, fix details, and take action on their onboarding.'],
           steps: [
-            'Open **Employees** and select a person.',
+            'Open **Team**, then **Employees**, and select a person.',
             'Check the status at the top right, next to their name.',
             'Review the panels: personal information, documents, link management, progress, and (once completed) time and payroll.',
             'To change details, select **Edit** on the Personal Information panel, update the fields and select **Save Changes**.',
@@ -1018,7 +1018,7 @@ export const adminHelp = {
           summary: 'See where completed employees are located and who is nearest a client.',
           whenToUse: ['Use this to find caregivers close to a client\'s address.'],
           steps: [
-            'Open **Caregiver Map** in the top bar.',
+            'Open **Team** in the top bar and choose **Caregiver Map**.',
             'Type a client address in the search box and choose a suggestion.',
             'Select **Search**. The list is ordered with the nearest caregivers first.',
             'Select a caregiver in the list to see them on the map and an estimated drive time.',
@@ -1042,7 +1042,7 @@ export const adminHelp = {
           summary: 'What is recorded and how to read it. Superadmins only.',
           whenToUse: ['Use this to see who viewed sensitive information, changed an employee, or took an important action, and when.'],
           steps: [
-            'Open **Logs** in the top bar. If you do not see it, you are not a superadmin.',
+            'Open **Records** in the top bar and choose **Logs**. If you do not see it, you are not a superadmin.',
             'Search by caregiver or admin name, or filter by **Action**, **Admin** and a date range.',
             'Read the row: time, action, admin, caregiver and details.',
             'Select a caregiver name to open their employee page in a new tab.',
