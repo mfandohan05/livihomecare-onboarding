@@ -8,6 +8,10 @@ import { supabase } from '@/lib/supabase'
 import { formatPhone, formatDOB, splitName } from '@/lib/formUtils'
 import StateSelect from '@/components/global/StateSelect'
 import AddressAutocompleteField from '@/components/global/AddressAutocompleteField'
+import HelpTip from '@/components/tax/HelpTip'
+import PlainLanguageIntro from '@/components/tax/PlainLanguageIntro'
+import ReviewPanel from '@/components/tax/ReviewPanel'
+import { FilingStatusHelper, OtherJobsQuestion, DependentsCalculator, ExemptionNotice } from '@/components/tax/W4Guidance'
 
 const today = new Date().toLocaleDateString('en-US', {
     month: '2-digit', day: '2-digit', year: 'numeric'
@@ -68,15 +72,34 @@ const buildNC4EZAutofill = (caregiver, personalInfo) => {
     }
 }
 
-const Field = ({ label, id, children, required }) => (
+const Field = ({ label, id, children, required, help, hint }) => (
     <div className="space-y-1.5">
         <Label htmlFor={id}>
             {label}
             {required && <span className="text-red-500 ml-1">*</span>}
         </Label>
         {children}
+        {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+        {help}
     </div>
 )
+
+const maskSsn = (v) => (v ? `•••-••-${String(v).replace(/\D/g, '').slice(-4)}` : '')
+const money = (v) => (v ? `$${v}` : '$0')
+const FILING_LABELS = {
+    single: 'Single or Married filing separately',
+    joint: 'Married filing jointly or Qualifying surviving spouse',
+    head: 'Head of household',
+}
+const isValidDate = (v) => {
+    const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(v || '')
+    if (!m) return false
+    const d = new Date(Number(m[3]), Number(m[1]) - 1, Number(m[2]))
+    return d.getMonth() === Number(m[1]) - 1 && d.getDate() === Number(m[2]) && Number(m[3]) > 1900
+}
+const isValidSsn = (v) => (v || '').replace(/\D/g, '').length === 9
+const cleanMoney = (e) => e.target.value.replace(/[^0-9.]/g, '').slice(0, 9)
+const taxYear = new Date().getFullYear()
 
 const RadioOption = ({ value, label, checked, onChange }) => (
     <button
@@ -117,11 +140,18 @@ function I9Form({ data, onChange, onSave, saved, companyName }) {
     const set = (key) => (e) => onChange({ ...data, [key]: e.target.value })
 
     const citizenshipOptions = [
-        { value: '1', label: 'A citizen of the United States' },
-        { value: '2', label: 'A noncitizen national of the United States' },
-        { value: '3', label: 'A lawful permanent resident (enter USCIS or A-Number below)' },
-        { value: '4', label: 'An alien authorized to work (enter expiration date and number below)' },
+        { value: '1', label: 'A citizen of the United States', description: 'You were born in the U.S. or became a citizen through naturalization.' },
+        { value: '2', label: 'A noncitizen national of the United States', description: 'Rare. This mostly applies to people born in American Samoa or Swains Island.' },
+        { value: '3', label: 'A lawful permanent resident (enter USCIS or A-Number below)', description: 'You have a green card.' },
+        { value: '4', label: 'An alien authorized to work (enter expiration date and number below)', description: 'You are allowed to work for a limited time, for example with a work permit (EAD) or a work visa.' },
     ]
+
+    const aNumberOk = (v) => !v || /^A?-?\d{7,9}$/i.test(v.trim())
+    const i94Ok = (v) => !v || /^[A-Za-z0-9]{11}$/.test(v)
+    const formatsOk = (!data.dob || isValidDate(data.dob)) &&
+        (!data.ssn || isValidSsn(data.ssn)) &&
+        (!data.expDate || isValidDate(data.expDate)) &&
+        aNumberOk(data.uscisNumber) && aNumberOk(data.uscisANumberAlien) && i94Ok(data.i94AdmissionNumber)
 
     const alienFieldComplete = data.citizenshipStatus !== '4' || (
         data.alienNumberType && (
@@ -132,11 +162,17 @@ function I9Form({ data, onChange, onSave, saved, companyName }) {
     )
     const canSave = data.lastName && data.firstName && data.address &&
         data.city && data.state && data.zip && data.dob &&
-        data.email && data.phone && data.citizenshipStatus &&
+        data.email && data.phone && data.citizenshipStatus && formatsOk &&
         (data.citizenshipStatus === '3' || data.citizenshipStatus === '4' || data.ssn) &&
-        alienFieldComplete
+        alienFieldComplete && (data.citizenshipStatus !== '4' || isValidDate(data.expDate))
     return (
         <div className="space-y-6">
+            <PlainLanguageIntro title="What is the I-9?">
+                <p>
+                    The I-9 confirms you are allowed to work in the United States. Federal law requires every employer to complete one for every new employee. It does not affect how much tax is taken from your pay.
+                </p>
+            </PlainLanguageIntro>
+
             <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 flex gap-3">
                 <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
                 <div className="text-sm text-amber-800">
@@ -204,12 +240,18 @@ function I9Form({ data, onChange, onSave, saved, companyName }) {
             <div>
                 <h3 className="text-sm font-medium mb-4 pb-2 border-b">Additional Information</h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <Field label="Date of birth (MM/DD/YYYY)" id="i9_dob" required>
+                    <Field label="Date of birth (MM/DD/YYYY)" id="i9_dob" required
+                        hint={data.dob && !isValidDate(data.dob) ? 'Enter a full date like 01/15/1990.' : undefined}>
                         <Input id="i9_dob" value={data.dob || ''} inputMode="numeric"
                             onChange={(e) => onChange({ ...data, dob: formatDOB(e.target.value) })}
                             placeholder="01/15/1990" />
                     </Field>
-                    <Field label="U.S. Social Security Number" id="i9_ssn" required={data.citizenshipStatus === '1' || data.citizenshipStatus === '2'}>
+                    <Field label="U.S. Social Security Number" id="i9_ssn" required={data.citizenshipStatus === '1' || data.citizenshipStatus === '2'}
+                        hint={data.ssn && !isValidSsn(data.ssn)
+                            ? 'Enter all 9 digits.'
+                            : data.citizenshipStatus === '3' || data.citizenshipStatus === '4'
+                                ? 'Optional for your selection. Add it if you have one.'
+                                : undefined}>
                         <Input id="i9_ssn" value={data.ssn || ''} onChange={(e) => {
                             const digits = e.target.value.replace(/\D/g, '').slice(0, 9)
                             let formatted = digits;
@@ -236,19 +278,22 @@ function I9Form({ data, onChange, onSave, saved, companyName }) {
                 <h3 className="text-sm font-medium mb-4 pb-2 border-b">Citizenship / Immigration Status <span className="text-red-500">*</span></h3>
                 <div className="space-y-2">
                     {citizenshipOptions.map((opt) => (
-                        <RadioOption key={opt.value} value={opt.value} label={opt.label} checked={data.citizenshipStatus === opt.value} onChange={(v) => onChange({ ...data, citizenshipStatus: v })} />
+                        <RadioOption key={opt.value} value={opt.value} checked={data.citizenshipStatus === opt.value} onChange={(v) => onChange({ ...data, citizenshipStatus: v })}
+                            label={<span><span className="block">{opt.label}</span><span className="block text-xs text-muted-foreground mt-0.5">{opt.description}</span></span>} />
                     ))}
                 </div>
                 {data.citizenshipStatus === '3' && (
                     <div className="mt-4">
-                        <Field label="USCIS A-Number" id="i9_uscis">
+                        <Field label="USCIS A-Number" id="i9_uscis"
+                            hint={!aNumberOk(data.uscisNumber) ? 'An A-Number is the letter A followed by 7 to 9 digits.' : 'Found on your green card.'}>
                             <Input id="i9_uscis" value={data.uscisNumber || ''} onChange={set('uscisNumber')} placeholder="A-000000000" />
                         </Field>
                     </div>
                 )}
                 {data.citizenshipStatus === '4' && (
                     <div className="mt-4 space-y-4">
-                        <Field label="Expiration date (MM/DD/YYYY)" id="i9_expDate" required>
+                        <Field label="Expiration date (MM/DD/YYYY)" id="i9_expDate" required
+                            hint={data.expDate && !isValidDate(data.expDate) ? 'Enter a full date like 01/01/2027.' : 'Found on your work permit or visa paperwork.'}>
                             <Input id="i9_expDate" value={data.expDate || ''} inputMode="numeric"
                                 onChange={(e) => onChange({ ...data, expDate: formatDOB(e.target.value) })}
                                 placeholder="01/01/2027" />
@@ -279,13 +324,15 @@ function I9Form({ data, onChange, onSave, saved, companyName }) {
                         </div>
 
                         {data.alienNumberType === 'uscis' && (
-                            <Field label="USCIS A-Number" id="i9_uscisAlien" required>
+                            <Field label="USCIS A-Number" id="i9_uscisAlien" required
+                                hint={!aNumberOk(data.uscisANumberAlien) ? 'An A-Number is the letter A followed by 7 to 9 digits.' : undefined}>
                                 <Input id="i9_uscisAlien" value={data.uscisANumberAlien || ''} onChange={set('uscisANumberAlien')} placeholder="A123456789" />
                             </Field>
                         )}
 
                         {data.alienNumberType === 'i94' && (
-                            <Field label="Form I-94 Admission Number" id="i9_i94" required>
+                            <Field label="Form I-94 Admission Number" id="i9_i94" required
+                                hint={!i94Ok(data.i94AdmissionNumber) ? 'An I-94 number is 11 letters and numbers.' : undefined}>
                                 <Input id="i9_i94" value={data.i94AdmissionNumber || ''} onChange={set('i94AdmissionNumber')} placeholder="12345678901" maxLength={11} />
                             </Field>
                         )}
@@ -316,7 +363,7 @@ function I9Form({ data, onChange, onSave, saved, companyName }) {
                     </div>
                 ) : (
                     <Button onClick={onSave} disabled={!canSave} className="bg-[var(--primary-color)] hover:bg-[var(--hover-color)] text-white px-8 disabled:opacity-50 disabled:cursor-not-allowed">
-                        Save Section 1
+                        Review Section 1
                     </Button>
                 )}
             </div>
@@ -324,8 +371,26 @@ function I9Form({ data, onChange, onSave, saved, companyName }) {
     )
 }
 
-function W4Form({ data, onChange, onSave, saved }) {
+const W4_RESET = {
+    hasOtherJob: undefined,
+    multipleJobs: false,
+    incomeUnderLimit: false,
+    childCount: '',
+    otherDependentCount: '',
+    childCredit: '',
+    otherDependents: '',
+    totalCredits: '',
+    otherIncome: '',
+    deductions: '',
+    extraWithholding: '',
+    exempt: false,
+    exemptConfirmA: false,
+    exemptConfirmB: false,
+}
+
+function W4Form({ data, onChange, onSave, saved, companyName }) {
     const set = (key) => (e) => onChange({ ...data, [key]: e.target.value })
+    const adjust = data.adjust === true
 
     const filingOptions = [
         { value: 'single', label: 'Single or Married filing separately' },
@@ -333,16 +398,21 @@ function W4Form({ data, onChange, onSave, saved }) {
         { value: 'head', label: 'Head of household' },
     ]
 
-    const canSave = data.firstName && data.lastName && data.ssn &&
-        data.address && data.cityStateZip && data.filingStatus
+    const exemptOk = !data.exempt || (data.exemptConfirmA && data.exemptConfirmB)
+    const canSave = data.firstName && data.lastName && isValidSsn(data.ssn) &&
+        data.address && data.cityStateZip && data.filingStatus && exemptOk &&
+        (!data.startDate || isValidDate(data.startDate))
 
     return (
         <div className="space-y-6">
-            <div className="bg-[var(--secondary-bg)] rounded-lg p-4">
-                <p className="text-sm text-[var(--hover-color)]">
-                    <span className="font-medium">Steps 2–4 are optional</span> — most employees only need to complete Step 1 and sign.
+            <PlainLanguageIntro title="What is the W-4?">
+                <p>
+                    The W-4 tells {companyName || 'your employer'} how much federal income tax to take out of each paycheck. Taking out too little can mean a bill at tax time. Taking out too much means a bigger refund later, but less money in each check.
                 </p>
-            </div>
+                <p>
+                    <span className="font-medium">Most people only need Step 1.</span> If you are unsure, choose standard withholding below and sign.
+                </p>
+            </PlainLanguageIntro>
 
             <div>
                 <h3 className="text-sm font-medium mb-4 pb-2 border-b">Step 1 — Personal Information <span className="text-red-500">*</span></h3>
@@ -373,7 +443,8 @@ function W4Form({ data, onChange, onSave, saved }) {
                     <Field label="City, state, and ZIP code" id="w4_cityStateZip" required>
                         <Input id="w4_cityStateZip" value={data.cityStateZip || ''} onChange={set('cityStateZip')} placeholder="Charlotte, NC 28201" />
                     </Field>
-                    <Field label="Social Security Number" id="w4_ssn" required>
+                    <Field label="Social Security Number" id="w4_ssn" required
+                        hint={data.ssn && !isValidSsn(data.ssn) ? 'Enter all 9 digits.' : undefined}>
                         <Input id="w4_ssn" value={data.ssn || ''} placeholder="XXX-XX-XXXX" inputMode="numeric"
                             onChange={(e) => {
                                 const digits = e.target.value.replace(/\D/g, '').slice(0, 9)
@@ -383,6 +454,11 @@ function W4Form({ data, onChange, onSave, saved }) {
                                 onChange({ ...data, ssn: formatted })
                             }} />
                     </Field>
+                    <Field label="First date of employment (MM/DD/YYYY)" id="w4_startDate"
+                        hint={data.startDate && !isValidDate(data.startDate) ? 'Enter a full date like 01/15/2027.' : 'Optional. Your employer can fill this in if you are not sure.'}>
+                        <Input id="w4_startDate" value={data.startDate || ''} inputMode="numeric" placeholder="01/15/2027"
+                            onChange={(e) => onChange({ ...data, startDate: formatDOB(e.target.value) })} />
+                    </Field>
                     <div>
                         <Label>Filing status <span className="text-red-500">*</span></Label>
                         <div className="space-y-2 mt-2">
@@ -390,49 +466,82 @@ function W4Form({ data, onChange, onSave, saved }) {
                                 <RadioOption key={opt.value} value={opt.value} label={opt.label} checked={data.filingStatus === opt.value} onChange={(v) => onChange({ ...data, filingStatus: v })} />
                             ))}
                         </div>
+                        <div className="mt-3">
+                            <FilingStatusHelper onPick={(v) => onChange({ ...data, filingStatus: v })} />
+                        </div>
                     </div>
                 </div>
             </div>
 
             <div>
-                <h3 className="text-sm font-medium mb-1 pb-2 border-b">Step 2 — Multiple Jobs or Spouse Works <span className="text-xs font-normal text-muted-foreground">(optional)</span></h3>
-                <p className="text-xs text-muted-foreground mb-4">Complete only if you hold more than one job or are married filing jointly and your spouse also works.</p>
-                <Checkbox checked={data.multipleJobs || false} onChange={(v) => onChange({ ...data, multipleJobs: v })} label="Check here if there are only two jobs total. Do the same on the W-4 for the other job." />
-            </div>
-
-            <div>
-                <h3 className="text-sm font-medium mb-1 pb-2 border-b">Step 3 — Claim Dependents <span className="text-xs font-normal text-muted-foreground">(optional)</span></h3>
-                <p className="text-xs text-muted-foreground mb-4">Only if your total income will be $200,000 or less ($400,000 or less if married filing jointly).</p>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <Field label="Qualifying children under 17 × $2,200" id="w4_childCredit">
-                        <Input id="w4_childCredit" value={data.childCredit || ''} onChange={set('childCredit')} placeholder="$0" />
-                    </Field>
-                    <Field label="Other dependents × $500" id="w4_otherDependents">
-                        <Input id="w4_otherDependents" value={data.otherDependents || ''} onChange={set('otherDependents')} placeholder="$0" />
-                    </Field>
-                    <Field label="Total credits (Step 3)" id="w4_totalCredits">
-                        <Input id="w4_totalCredits" value={data.totalCredits || ''} onChange={set('totalCredits')} placeholder="$0" />
-                    </Field>
+                <h3 className="text-sm font-medium mb-4 pb-2 border-b">Steps 2–4 — Withholding Adjustments <span className="text-xs font-normal text-muted-foreground">(optional)</span></h3>
+                <div className="space-y-2">
+                    <RadioOption
+                        value="standard"
+                        checked={!adjust}
+                        onChange={() => onChange({ ...data, ...W4_RESET, adjust: false })}
+                        label="Use standard withholding (recommended). I will skip Steps 2–4."
+                    />
+                    <RadioOption
+                        value="adjust"
+                        checked={adjust}
+                        onChange={() => onChange({ ...data, adjust: true })}
+                        label="I need to adjust my withholding (second job, dependents, or other changes)."
+                    />
                 </div>
             </div>
 
-            <div>
-                <h3 className="text-sm font-medium mb-1 pb-2 border-b">Step 4 — Other Adjustments <span className="text-xs font-normal text-muted-foreground">(optional)</span></h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <Field label="4(a) Other income (not from jobs)" id="w4_otherIncome">
-                        <Input id="w4_otherIncome" value={data.otherIncome || ''} onChange={set('otherIncome')} placeholder="$0" />
-                    </Field>
-                    <Field label="4(b) Deductions" id="w4_deductions">
-                        <Input id="w4_deductions" value={data.deductions || ''} onChange={set('deductions')} placeholder="$0" />
-                    </Field>
-                    <Field label="4(c) Extra withholding per pay period" id="w4_extraWithholding">
-                        <Input id="w4_extraWithholding" value={data.extraWithholding || ''} onChange={set('extraWithholding')} placeholder="$0" />
-                    </Field>
-                </div>
-                <div className="mt-4">
-                    <Checkbox checked={data.exempt || false} onChange={(v) => onChange({ ...data, exempt: v })} label="Claim exemption from withholding for 2026 (only if you had no federal income tax liability in 2025 and expect none in 2026)" />
-                </div>
-            </div>
+            {adjust && (
+                <>
+                    <div>
+                        <h3 className="text-sm font-medium mb-4 pb-2 border-b">Step 2 — Multiple Jobs or Spouse Works</h3>
+                        <OtherJobsQuestion data={data} onChange={onChange} />
+                    </div>
+
+                    <div>
+                        <h3 className="text-sm font-medium mb-4 pb-2 border-b">Step 3 — Claim Dependents</h3>
+                        <DependentsCalculator data={data} onChange={onChange} married={data.filingStatus === 'joint'} />
+                    </div>
+
+                    <div>
+                        <h3 className="text-sm font-medium mb-4 pb-2 border-b">Step 4 — Other Adjustments</h3>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <Field label="4(a) Other income (not from jobs)" id="w4_otherIncome"
+                                help={<HelpTip>
+                                    <p>Income that has no tax taken out, such as interest, dividends or retirement income. Enter the yearly amount to have more withheld from this job.</p>
+                                    <p>Do not include income from jobs. Leave at $0 if you have none.</p>
+                                </HelpTip>}>
+                                <Input id="w4_otherIncome" inputMode="decimal" value={data.otherIncome || ''} onChange={(e) => onChange({ ...data, otherIncome: cleanMoney(e) })} placeholder="$0" />
+                            </Field>
+                            <Field label="4(b) Deductions" id="w4_deductions"
+                                help={<HelpTip>
+                                    <p>Only if you expect to itemize deductions and they will be more than the standard deduction. Most people leave this at $0.</p>
+                                    <p>Enter the yearly amount above the standard deduction. This lowers how much is withheld.</p>
+                                </HelpTip>}>
+                                <Input id="w4_deductions" inputMode="decimal" value={data.deductions || ''} onChange={(e) => onChange({ ...data, deductions: cleanMoney(e) })} placeholder="$0" />
+                            </Field>
+                            <Field label="4(c) Extra withholding per pay period" id="w4_extraWithholding"
+                                help={<HelpTip>
+                                    <p>An extra dollar amount taken out of every paycheck. Use it if you want a bigger refund or expect to owe tax at filing time.</p>
+                                    <p>For example, entering $20 on a biweekly schedule adds about $520 of tax paid over the year.</p>
+                                </HelpTip>}>
+                                <Input id="w4_extraWithholding" inputMode="decimal" value={data.extraWithholding || ''} onChange={(e) => onChange({ ...data, extraWithholding: cleanMoney(e) })} placeholder="$0" />
+                            </Field>
+                        </div>
+                        <div className="mt-6">
+                            <ExemptionNotice
+                                year={taxYear}
+                                exempt={data.exempt || false}
+                                onExemptChange={(v) => onChange({ ...data, exempt: v, exemptConfirmA: false, exemptConfirmB: false })}
+                                confirmA={data.exemptConfirmA || false}
+                                onConfirmA={(v) => onChange({ ...data, exemptConfirmA: v })}
+                                confirmB={data.exemptConfirmB || false}
+                                onConfirmB={(v) => onChange({ ...data, exemptConfirmB: v })}
+                            />
+                        </div>
+                    </div>
+                </>
+            )}
 
             <div className="border-t pt-6">
                 <p className="text-xs text-muted-foreground mb-4">Under penalties of perjury, I declare that this certificate, to the best of my knowledge and belief, is true, correct, and complete.</p>
@@ -444,7 +553,7 @@ function W4Form({ data, onChange, onSave, saved }) {
                     </div>
                 ) : (
                     <Button onClick={onSave} disabled={!canSave} className="bg-[var(--primary-color)] hover:bg-[var(--hover-color)] text-white px-8 disabled:opacity-50 disabled:cursor-not-allowed">
-                        Save W-4
+                        Review W-4
                     </Button>
                 )}
             </div>
@@ -490,6 +599,12 @@ function W9Form({ data, onChange, onSave, saved, companyName }) {
 
             <div>
                 <h3 className="text-sm font-medium mb-4 pb-2 border-b">Federal Tax Classification <span className="text-red-500">*</span></h3>
+                <div className="mb-3">
+                    <HelpTip label="Which one should I choose?">
+                        <p>If you work for yourself under your own name, with no company set up, choose <span className="font-medium">Individual / Sole proprietor</span>.</p>
+                        <p>Choose a corporation, partnership or LLC option only if you have formally set up that kind of business and are being paid through it.</p>
+                    </HelpTip>
+                </div>
                 <div className="space-y-2">
                     {taxClassifications.map((opt) => (
                         <RadioOption key={opt.value} value={opt.value} label={opt.label} checked={data.taxClassification === opt.value} onChange={(v) => onChange({ ...data, taxClassification: v })} />
@@ -536,7 +651,12 @@ function W9Form({ data, onChange, onSave, saved, companyName }) {
 
             <div>
                 <h3 className="text-sm font-medium mb-4 pb-2 border-b">Taxpayer Identification Number <span className="text-red-500">*</span></h3>
-                <p className="text-xs text-muted-foreground mb-4">For individuals enter your SSN. For entities enter your EIN. Enter only one.</p>
+                <p className="text-xs text-muted-foreground mb-2">For individuals enter your SSN. For entities enter your EIN. Enter only one.</p>
+                <div className="mb-4">
+                    <HelpTip label="SSN or EIN?">
+                        <p>Most individual contractors use their SSN. Use an EIN only if the IRS issued one to your business and you are being paid through that business.</p>
+                    </HelpTip>
+                </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <Field label="Social Security Number (SSN)" id="w9_ssn">
                         <Input id="w9_ssn" value={data.ssn || ''} placeholder="XXX-XX-XXXX" inputMode="numeric"
@@ -582,7 +702,7 @@ function W9Form({ data, onChange, onSave, saved, companyName }) {
                     </div>
                 ) : (
                     <Button onClick={onSave} disabled={!canSave} className="bg-[var(--primary-color)] hover:bg-[var(--hover-color)] text-white px-8 disabled:opacity-50 disabled:cursor-not-allowed">
-                        Save W-9
+                        Review W-9
                     </Button>
                 )}
             </div>
@@ -599,17 +719,21 @@ function NC4EZForm({ data, onChange, onSave, saved, companyName }) {
         { value: 'joint', label: 'Married Filing Jointly or Surviving Spouse' },
     ]
 
-    const canSave = data.firstName && data.lastName && data.ssn &&
+    const exempt3Ok = !data.exempt3 || (data.exempt3ConfirmA && data.exempt3ConfirmB)
+    const canSave = data.firstName && data.lastName && isValidSsn(data.ssn) &&
         data.address && data.city && data.state && data.zip &&
-        data.county && data.filingStatus
+        data.county && data.filingStatus && exempt3Ok
 
     return (
         <div className="space-y-6">
-            <div className="bg-[var(--secondary-bg)] rounded-lg p-4">
-                <p className="text-sm text-[var(--hover-color)]">
-                    <span className="font-medium">NC-4EZ</span> is the North Carolina state withholding certificate. It tells {companyName} how much NC state income tax to withhold from your paychecks.
+            <PlainLanguageIntro title="What is the NC-4EZ?">
+                <p>
+                    The NC-4EZ tells {companyName} how much North Carolina state income tax to take out of each paycheck. It is separate from the federal W-4.
                 </p>
-            </div>
+                <p>
+                    <span className="font-medium">If you are unsure, enter 0 allowances.</span> That withholds a bit more tax, which usually comes back as a refund when you file.
+                </p>
+            </PlainLanguageIntro>
 
             <div>
                 <h3 className="text-sm font-medium mb-4 pb-2 border-b">Personal Information</h3>
@@ -631,7 +755,8 @@ function NC4EZForm({ data, onChange, onSave, saved, companyName }) {
                             </Field>
                         </div>
                     </div>
-                    <Field label="Social Security Number" id="nc4ez_ssn" required>
+                    <Field label="Social Security Number" id="nc4ez_ssn" required
+                        hint={data.ssn && !isValidSsn(data.ssn) ? 'Enter all 9 digits.' : undefined}>
                         <Input id="nc4ez_ssn" value={data.ssn || ''} onChange={(e) => {
                             const digits = e.target.value.replace(/\D/g, '').slice(0, 9)
                             let formatted = digits
@@ -694,11 +819,18 @@ function NC4EZForm({ data, onChange, onSave, saved, companyName }) {
             <div>
                 <h3 className="text-sm font-medium mb-4 pb-2 border-b">Withholding</h3>
                 <div className="space-y-4">
-                    <Field label="Line 1 — Total number of allowances" id="nc4ez_allowances">
-                        <Input id="nc4ez_allowances" value={data.allowances || ''} onChange={set('allowances')} placeholder="0" />
+                    <Field label="Line 1 — Total number of allowances" id="nc4ez_allowances"
+                        help={<HelpTip label="What is an allowance?">
+                            <p>An allowance reduces how much state tax is withheld. More allowances means a larger paycheck now, but a greater chance you owe tax when you file. Fewer allowances means the opposite.</p>
+                            <p>Enter 0 if you are unsure. The NC-4EZ is meant for simple situations. If you need to claim more, such as for dependents or itemized deductions, ask {companyName} about the full NC-4 form and see <a href="https://www.ncdor.gov" target="_blank" rel="noreferrer" className="underline font-medium">the NC Department of Revenue</a>.</p>
+                        </HelpTip>}>
+                        <Input id="nc4ez_allowances" inputMode="numeric" value={data.allowances || ''} onChange={(e) => onChange({ ...data, allowances: e.target.value.replace(/\D/g, '').slice(0, 2) })} placeholder="0" />
                     </Field>
-                    <Field label="Line 2 — Additional amount to withhold each pay period ($)" id="nc4ez_additional">
-                        <Input id="nc4ez_additional" value={data.additionalWithholding || ''} onChange={set('additionalWithholding')} placeholder="0" />
+                    <Field label="Line 2 — Additional amount to withhold each pay period ($)" id="nc4ez_additional"
+                        help={<HelpTip>
+                            <p>An extra dollar amount taken from every paycheck, on top of the normal amount. Most people leave this at 0.</p>
+                        </HelpTip>}>
+                        <Input id="nc4ez_additional" inputMode="decimal" value={data.additionalWithholding || ''} onChange={(e) => onChange({ ...data, additionalWithholding: cleanMoney(e) })} placeholder="0" />
                     </Field>
                 </div>
             </div>
@@ -706,10 +838,14 @@ function NC4EZForm({ data, onChange, onSave, saved, companyName }) {
             <div>
                 <h3 className="text-sm font-medium mb-4 pb-2 border-b">Exemptions <span className="text-xs font-normal text-muted-foreground">(optional)</span></h3>
                 <div className="space-y-3">
-                    <Checkbox
-                        checked={data.exempt3 || false}
-                        onChange={(v) => onChange({ ...data, exempt3: v })}
-                        label="Line 3 — I certify that I am exempt from NC withholding (had no tax liability last year and expect none this year)"
+                    <ExemptionNotice
+                        year={taxYear}
+                        exempt={data.exempt3 || false}
+                        onExemptChange={(v) => onChange({ ...data, exempt3: v, exempt3ConfirmA: false, exempt3ConfirmB: false })}
+                        confirmA={data.exempt3ConfirmA || false}
+                        onConfirmA={(v) => onChange({ ...data, exempt3ConfirmA: v })}
+                        confirmB={data.exempt3ConfirmB || false}
+                        onConfirmB={(v) => onChange({ ...data, exempt3ConfirmB: v })}
                     />
                     <Checkbox
                         checked={data.exempt4 || false}
@@ -731,7 +867,7 @@ function NC4EZForm({ data, onChange, onSave, saved, companyName }) {
                     </div>
                 ) : (
                     <Button onClick={onSave} disabled={!canSave} className="bg-[var(--primary-color)] hover:bg-[var(--hover-color)] text-white px-8 disabled:opacity-50 disabled:cursor-not-allowed">
-                        Save NC-4EZ
+                        Review NC-4EZ
                     </Button>
                 )}
             </div>
@@ -747,6 +883,9 @@ export default function TaxFormsPage({ stepLabel, caregiver, companyId, companyD
     const [currentStep, setCurrentStep] = useState(0)
     const [saved, setSaved] = useState({})
     const [confirming, setConfirming] = useState(null)
+    const [reviewing, setReviewing] = useState(null)
+    const [submitting, setSubmitting] = useState(false)
+    const [submitError, setSubmitError] = useState('')
     const [i9Data, setI9Data] = useState(() => buildI9Autofill(caregiver, personalInfo))
     const [w4Data, setW4Data] = useState(() => buildW4Autofill(caregiver, personalInfo))
     const [w9Data, setW9Data] = useState(() => buildW9Autofill(caregiver, personalInfo))
@@ -811,38 +950,47 @@ export default function TaxFormsPage({ stepLabel, caregiver, companyId, companyD
 
     const allDone = steps.length > 0 && steps.every(s => saved[s.id])
 
-    const handleSave = async (formId) => {
-        setSaving(true)
+    const invokeOrThrow = async (name, body) => {
+        const result = await supabase.functions.invoke(name, { body })
+        if (result.error) {
+            const detail = await result.error.context.text().catch(() => result.error.message || '')
+            throw new Error(detail || `${name} failed`)
+        }
+        return result
+    }
+
+    const upsertCompletedDoc = async (documentType, fileName, filePath) => {
+        const { error } = await supabase
+            .from('caregiver_documents')
+            .upsert({
+                caregiver_id: caregiver.id,
+                company_id: companyId,
+                document_type: documentType,
+                file_name: fileName,
+                file_path: filePath,
+                mime_type: 'application/pdf',
+            }, { onConflict: 'caregiver_id, document_type' })
+        if (error) throw new Error(error.message)
+    }
+
+    const runSave = async (formId) => {
         const filePathPrefix = `${companyId}/${caregiver.id}`
 
         if (formId === 'i9') {
-            await supabase.functions.invoke('save-ssn', {
-                body: {
-                    caregiverId: caregiver.id,
-                    ssn: i9Data.ssn?.replace(/-/g, '') || '',
-                    dob: i9Data.dob || '',
-                    ein: '',
-                }
+            await invokeOrThrow('save-ssn', {
+                caregiverId: caregiver.id,
+                ssn: i9Data.ssn?.replace(/-/g, '') || '',
+                dob: i9Data.dob || '',
+                ein: '',
             })
-            await supabase.functions.invoke('generate-i9', {
-                body: {
-                    caregiverId: caregiver.id,
-                    i9Data: { ...i9Data, ssn: i9Data.ssn?.replace(/-/g, '') || '' }
-                }
+            await invokeOrThrow('generate-i9', {
+                caregiverId: caregiver.id,
+                i9Data: { ...i9Data, ssn: i9Data.ssn?.replace(/-/g, '') || '' }
             })
 
             await saveTaxFormData(caregiver.id, companyId, 'i9', { ...i9Data, ssn: '' })
 
-            await supabase
-                .from('caregiver_documents')
-                .upsert({
-                    caregiver_id: caregiver.id,
-                    company_id: companyId,
-                    document_type: 'i9_completed',
-                    file_name: `i9_completed.pdf`,
-                    file_path: `${filePathPrefix}/i9_completed.pdf`,
-                    mime_type: 'application/pdf',
-                }, { onConflict: 'caregiver_id, document_type' });
+            await upsertCompletedDoc('i9_completed', 'i9_completed.pdf', `${filePathPrefix}/i9_completed.pdf`)
             await supabase.from('audit_logs').insert({
                 company_id: companyId,
                 admin_id: null,
@@ -855,13 +1003,11 @@ export default function TaxFormsPage({ stepLabel, caregiver, companyId, companyD
         }
 
         if (formId === 'w4') {
-            await supabase.functions.invoke('save-ssn', {
-                body: {
-                    caregiverId: caregiver.id,
-                    ssn: w4Data.ssn?.replace(/-/g, '') || '',
-                    dob: i9Data.dob || '',
-                    ein: '',
-                }
+            await invokeOrThrow('save-ssn', {
+                caregiverId: caregiver.id,
+                ssn: w4Data.ssn?.replace(/-/g, '') || '',
+                dob: i9Data.dob || '',
+                ein: '',
             })
 
             const combinedAddress = [w4Data.address || '', w4Data.address2 || '']
@@ -872,33 +1018,19 @@ export default function TaxFormsPage({ stepLabel, caregiver, companyId, companyD
 
             await saveTaxFormData(caregiver.id, companyId, 'w4', w4ToSave)
 
-            await supabase
-                .from('caregiver_documents')
-                .upsert({
-                    caregiver_id: caregiver.id,
-                    company_id: companyId,
-                    document_type: 'w4_completed',
-                    file_name: `${caregiver.name.replace(/[^a-zA-Z0-9]/g, '_')}_W4_Completed.pdf`,
-                    file_path: `${filePathPrefix}/${caregiver.name.replace(/[^a-zA-Z0-9]/g, '_')}_W4_Completed.pdf`,
-                    mime_type: 'application/pdf',
-                }, { onConflict: 'caregiver_id, document_type' })
-
-            await supabase.functions.invoke('generate-w4', {
-                body: {
-                    caregiverId: caregiver.id,
-                    w4Data: { ...w4ToSave, ssn: w4Data.ssn?.replace(/-/g, '') || '' }
-                }
+            await invokeOrThrow('generate-w4', {
+                caregiverId: caregiver.id,
+                w4Data: { ...w4ToSave, ssn: w4Data.ssn?.replace(/-/g, '') || '' }
             })
+
         }
 
         if (formId === 'w9') {
-            await supabase.functions.invoke('save-ssn', {
-                body: {
-                    caregiverId: caregiver.id,
-                    ssn: w9Data.ssn?.replace(/-/g, '') || '',
-                    dob: i9Data.dob || '',
-                    ein: w9Data.ein?.replace(/-/g, '') || '',
-                }
+            await invokeOrThrow('save-ssn', {
+                caregiverId: caregiver.id,
+                ssn: w9Data.ssn?.replace(/-/g, '') || '',
+                dob: i9Data.dob || '',
+                ein: w9Data.ein?.replace(/-/g, '') || '',
             })
             const combinedAddress = [w9Data.address || '', w9Data.address2 || '']
                 .filter(Boolean)
@@ -908,27 +1040,15 @@ export default function TaxFormsPage({ stepLabel, caregiver, companyId, companyD
 
             await saveTaxFormData(caregiver.id, companyId, 'w9', w9ToSave)
 
-            await supabase
-                .from('caregiver_documents')
-                .upsert({
-                    caregiver_id: caregiver.id,
-                    company_id: companyId,
-                    document_type: 'w9_completed',
-                    file_name: `${caregiver.name.replace(/[^a-zA-Z0-9]/g, '_')}_W9_Completed.pdf`,
-                    file_path: `${filePathPrefix}/${caregiver.name.replace(/[^a-zA-Z0-9]/g, '_')}_W9_Completed.pdf`,
-                    mime_type: 'application/pdf',
-                }, { onConflict: 'caregiver_id, document_type' })
-
-            await supabase.functions.invoke('generate-w9', {
-                body: {
-                    caregiverId: caregiver.id,
-                    w9Data: {
-                        ...w9ToSave,
-                        ssn: w9Data.ssn?.replace(/-/g, '') || '',
-                        ein: w9Data.ein?.replace(/-/g, '') || '',
-                    }
+            await invokeOrThrow('generate-w9', {
+                caregiverId: caregiver.id,
+                w9Data: {
+                    ...w9ToSave,
+                    ssn: w9Data.ssn?.replace(/-/g, '') || '',
+                    ein: w9Data.ein?.replace(/-/g, '') || '',
                 }
             })
+
         }
 
         if (formId === 'nc4ez') {
@@ -936,42 +1056,105 @@ export default function TaxFormsPage({ stepLabel, caregiver, companyId, companyD
                 .filter(Boolean)
                 .join(', ')
 
-            const nc4ezResult = await supabase.functions.invoke('generate-nc4ez', {
-                body: {
-                    caregiverId: caregiver.id,
-                    caregiverName: caregiver.name,
-                    nc4ezData: { ...nc4ezData, address: combinedAddress, ssn: nc4ezData.ssn?.replace(/-/g, '') || '' }
-                }
+            await invokeOrThrow('generate-nc4ez', {
+                caregiverId: caregiver.id,
+                caregiverName: caregiver.name,
+                nc4ezData: { ...nc4ezData, address: combinedAddress, ssn: nc4ezData.ssn?.replace(/-/g, '') || '' }
             })
+        }
+    }
 
-            if (nc4ezResult.error) {
-                const errorText = await nc4ezResult.error.context.text();
-                console.log("error: ", errorText)
-            }
-            await supabase
-                .from('caregiver_documents')
-                .upsert({
-                    caregiver_id: caregiver.id,
-                    company_id: companyId,
-                    document_type: 'nc4ez_completed',
-                    file_name: `${caregiver.name.replace(/[^a-zA-Z0-9]/g, '_')}_NC4EZ_Completed.pdf`,
-                    file_path: `${filePathPrefix}/${caregiver.name.replace(/[^a-zA-Z0-9]/g, '_')}_NC4EZ_Completed.pdf`,
-                    mime_type: 'application/pdf',
-                }, { onConflict: 'caregiver_id, document_type' })
+    const handleSave = async (formId) => {
+        setSaving(true)
+        setSubmitting(true)
+        setSubmitError('')
+
+        try {
+            await runSave(formId)
+        } catch (err) {
+            console.error(`Failed to save ${formId}:`, err)
+            setSubmitError('We could not create your form. Nothing was submitted, so please try again. If this keeps happening, contact your employer.')
+            setSaving(false)
+            setSubmitting(false)
+            return
         }
 
         setSaved(prev => ({ ...prev, [formId]: true }))
-        setConfirming(null);
+        setConfirming(null)
+        setReviewing(null)
 
-        if (step.id === 'i9') setI9Data({})
-        if (step.id === 'w4') setW4Data({})
-        if (step.id === 'w9') setW9Data({})
-        if (step.id === 'nc4ez') setNc4ezData({})
+        if (formId === 'i9') setI9Data({})
+        if (formId === 'w4') setW4Data({})
+        if (formId === 'w9') setW9Data({})
+        if (formId === 'nc4ez') setNc4ezData({})
 
         if (currentStep < steps.length - 1) {
             setCurrentStep(prev => prev + 1)
         }
         setSaving(false)
+        setSubmitting(false)
+    }
+
+    const startReview = (formId) => {
+        setSubmitError('')
+        setReviewing(formId)
+    }
+
+    const reviewRowsFor = (formId) => {
+        if (formId === 'i9') {
+            const status = { '1': 'U.S. citizen', '2': 'Noncitizen national', '3': 'Lawful permanent resident', '4': 'Alien authorized to work' }[i9Data.citizenshipStatus]
+            return [
+                { label: 'Name', value: [i9Data.firstName, i9Data.middleInitial, i9Data.lastName].filter(Boolean).join(' ') },
+                { label: 'Date of birth', value: i9Data.dob },
+                { label: 'Social Security Number', value: maskSsn(i9Data.ssn) },
+                { label: 'Address', value: [i9Data.address, i9Data.apt, formatCityStateZip(i9Data.city, i9Data.state, i9Data.zip)].filter(Boolean).join(', ') },
+                { label: 'Email', value: i9Data.email },
+                { label: 'Phone', value: i9Data.phone },
+                { label: 'Status', value: status },
+            ]
+        }
+        if (formId === 'w4') {
+            const rows = [
+                { label: 'Name', value: [w4Data.firstName, w4Data.lastName].filter(Boolean).join(' ') },
+                { label: 'Address', value: [w4Data.address, w4Data.address2, w4Data.cityStateZip].filter(Boolean).join(', ') },
+                { label: 'Social Security Number', value: maskSsn(w4Data.ssn) },
+                { label: 'Filing status', value: FILING_LABELS[w4Data.filingStatus] },
+                { label: 'First date of employment', value: w4Data.startDate },
+            ]
+            if (w4Data.adjust !== true) {
+                rows.push({ label: 'Withholding', value: 'Standard (Steps 2–4 skipped)' })
+            } else {
+                rows.push(
+                    { label: 'Step 2 — two jobs total', value: w4Data.multipleJobs ? 'Checked' : 'Not checked' },
+                    { label: 'Step 3 — total credits', value: money(w4Data.totalCredits) },
+                    { label: '4(a) Other income', value: money(w4Data.otherIncome) },
+                    { label: '4(b) Deductions', value: money(w4Data.deductions) },
+                    { label: '4(c) Extra withholding per pay period', value: money(w4Data.extraWithholding) },
+                    { label: 'Exempt from withholding', value: w4Data.exempt ? 'Yes' : 'No' },
+                )
+            }
+            return rows
+        }
+        if (formId === 'w9') {
+            return [
+                { label: 'Name', value: w9Data.name },
+                { label: 'Business name', value: w9Data.businessName },
+                { label: 'Tax classification', value: w9Data.taxClassification },
+                { label: 'Address', value: [w9Data.address, w9Data.address2, w9Data.cityStateZip].filter(Boolean).join(', ') },
+                { label: w9Data.ein ? 'EIN' : 'Social Security Number', value: w9Data.ein ? `••-•••${String(w9Data.ein).replace(/\D/g, '').slice(-4)}` : maskSsn(w9Data.ssn) },
+            ]
+        }
+        return [
+            { label: 'Name', value: [nc4ezData.firstName, nc4ezData.middleInitial, nc4ezData.lastName].filter(Boolean).join(' ') },
+            { label: 'Social Security Number', value: maskSsn(nc4ezData.ssn) },
+            { label: 'Address', value: [nc4ezData.address, nc4ezData.address2, formatCityStateZip(nc4ezData.city, nc4ezData.state, nc4ezData.zip)].filter(Boolean).join(', ') },
+            { label: 'County', value: nc4ezData.county },
+            { label: 'Filing status', value: FILING_LABELS[nc4ezData.filingStatus] },
+            { label: 'Line 1 — Allowances', value: nc4ezData.allowances || '0' },
+            { label: 'Line 2 — Additional withholding', value: money(nc4ezData.additionalWithholding) },
+            { label: 'Line 3 — Exempt', value: nc4ezData.exempt3 ? 'Yes' : 'No' },
+            { label: 'Line 4 — Servicemembers Civil Relief Act', value: nc4ezData.exempt4 ? 'Yes' : 'No' },
+        ]
     }
 
     if (requiredForms === null || steps.length === 0) {
@@ -1085,17 +1268,30 @@ export default function TaxFormsPage({ stepLabel, caregiver, companyId, companyD
                         </div>
                     )}
 
-                    {step.id === 'i9' && (
-                        <I9Form data={i9Data} onChange={setI9Data} onSave={() => handleSave('i9')} saved={saved.i9} companyName={companyName} />
-                    )}
-                    {step.id === 'w4' && (
-                        <W4Form data={w4Data} onChange={setW4Data} onSave={() => handleSave('w4')} saved={saved.w4} />
-                    )}
-                    {step.id === 'nc4ez' && (
-                        <NC4EZForm data={nc4ezData} onChange={setNc4ezData} onSave={() => handleSave('nc4ez')} saved={saved.nc4ez} companyName={companyName} />
-                    )}
-                    {step.id === 'w9' && (
-                        <W9Form data={w9Data} onChange={setW9Data} onSave={() => handleSave('w9')} saved={saved.w9} companyName={companyName} />
+                    {reviewing === step.id && !saved[step.id] ? (
+                        <ReviewPanel
+                            title={step.title}
+                            rows={reviewRowsFor(step.id)}
+                            onBack={() => setReviewing(null)}
+                            onConfirm={() => handleSave(step.id)}
+                            submitting={submitting}
+                            error={submitError}
+                        />
+                    ) : (
+                        <>
+                            {step.id === 'i9' && (
+                                <I9Form data={i9Data} onChange={setI9Data} onSave={() => startReview('i9')} saved={saved.i9} companyName={companyName} />
+                            )}
+                            {step.id === 'w4' && (
+                                <W4Form data={w4Data} onChange={setW4Data} onSave={() => startReview('w4')} saved={saved.w4} companyName={companyName} />
+                            )}
+                            {step.id === 'nc4ez' && (
+                                <NC4EZForm data={nc4ezData} onChange={setNc4ezData} onSave={() => startReview('nc4ez')} saved={saved.nc4ez} companyName={companyName} />
+                            )}
+                            {step.id === 'w9' && (
+                                <W9Form data={w9Data} onChange={setW9Data} onSave={() => startReview('w9')} saved={saved.w9} companyName={companyName} />
+                            )}
+                        </>
                     )}
                 </div>
             </div>

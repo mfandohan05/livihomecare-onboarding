@@ -57,8 +57,8 @@ export default function AdminCaregiverTraining({ caregiverId, companyId }) {
             ) : (
                 <div className="space-y-2">
                     {rows.map((row) => (
-                        <div key={row.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 py-2 px-3 rounded-lg border border-border">
-                            <div className="min-w-0 space-y-1">
+                        <div key={row.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2 px-3 rounded-lg border border-border">
+                            <div className="min-w-0 flex-1 basis-44 space-y-1">
                                 <p className="text-sm font-medium">{row.title}</p>
                                 <div className="flex flex-wrap items-center gap-2">
                                     <TrainingStatusBadge row={row} />
@@ -75,11 +75,11 @@ export default function AdminCaregiverTraining({ caregiverId, companyId }) {
                                 </div>
                             </div>
                             {row.status === 'passed' ? (
-                                <Button variant="outline" size="sm" onClick={() => setPending({ action: 'reset', row })}>
+                                <Button variant="outline" size="sm" className="shrink-0" onClick={() => setPending({ action: 'reset', row })}>
                                     Reset
                                 </Button>
                             ) : (
-                                <Button variant="outline" size="sm" onClick={() => setPending({ action: 'mark-complete', row })}>
+                                <Button variant="outline" size="sm" className="shrink-0" onClick={() => setPending({ action: 'mark-complete', row })}>
                                     Mark complete
                                 </Button>
                             )}

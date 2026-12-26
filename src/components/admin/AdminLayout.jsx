@@ -129,7 +129,7 @@ export default function AdminLayout({ children }) {
                         <img src={logoUrl} alt={companyName + " logo"} className="w-9 h-9 md:w-[50px] md:h-[50px] object-contain shrink-0" />
                         <div className="min-w-0">
                             <p className="font-semibold text-sm leading-none truncate">{companyName}</p>
-                            <p className="text-xs text-muted-foreground leading-none mt-0.5 hidden sm:block truncate">RSOnboard Admin Portal v.{APP_VERSION}</p>
+                            <p className="text-xs text-muted-foreground leading-none mt-0.5 hidden lg:block truncate">RSOnboard Admin Portal v.{APP_VERSION}</p>
                         </div>
                     </div>
 
@@ -202,7 +202,7 @@ export default function AdminLayout({ children }) {
                                 <div className="w-7 h-7 rounded-full bg-[var(--primary-color)] flex items-center justify-center text-white text-xs font-medium shrink-0">
                                     {adminName ? adminName.split(' ').map(n => n[0]).join('').slice(0, 2) : '?'}
                                 </div>
-                                <span className="hidden sm:inline">Hi, {adminName ? adminName.split(' ')[0] : '...'}</span>
+                                <span className="hidden lg:inline">Hi, {adminName ? adminName.split(' ')[0] : '...'}</span>
                                 <ChevronDown className="w-3 h-3 shrink-0" />
                             </button>
                         </DropdownMenuTrigger>
