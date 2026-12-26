@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -22,7 +22,7 @@ import {
     AlertDialogCancel,
     AlertDialogAction,
 } from '@/components/ui/alert-dialog'
-import { ArrowLeft, Plus, X, ChevronUp, ChevronDown, Eye, ImagePlus, Trash2, Loader2, ChevronLeft, ChevronRight } from 'lucide-react'
+import { ArrowLeft, Check, Plus, X, ChevronUp, ChevronDown, Eye, ImagePlus, Trash2, Loader2, ChevronLeft, ChevronRight } from 'lucide-react'
 import { toast } from 'sonner'
 import TrainingSlideView from '@/components/training/TrainingSlideView'
 import {
@@ -51,6 +51,28 @@ const Card = ({ title, description, action, children }) => (
         {children}
     </section>
 )
+
+const AUTOSAVE_DELAY_MS = 2000
+
+const isTrainingSavable = (form, slides, questions) => {
+    if (!form.title.trim()) return false
+    const score = Number(form.passing_score)
+    if (!Number.isInteger(score) || score < 1 || score > 100) return false
+    if (form.due_days !== '') {
+        const days = Number(form.due_days)
+        if (!Number.isInteger(days) || days < 1) return false
+    }
+    for (const s of slides) {
+        if (!s.title.trim() && !s.body.trim() && !s.image_path && !s.video_url.trim()) return false
+        if (s.video_url.trim() && parseVideoUrl(s.video_url)?.error) return false
+    }
+    for (const q of questions) {
+        if (!q.question_text.trim()) return false
+        if (q.options.length < 2 || q.options.some((o) => !o.trim())) return false
+        if (q.correct_answer_index < 0 || q.correct_answer_index >= q.options.length) return false
+    }
+    return true
+}
 
 const moveItem = (list, index, delta) => {
     const copy = [...list]
@@ -248,6 +270,12 @@ export default function TrainingEditor({ companyId, trainingId, backPath }) {
     const [loading, setLoading] = useState(!isNew)
     const [saving, setSaving] = useState(false)
     const [dirty, setDirty] = useState(false)
+    const [savedId, setSavedId] = useState(trainingId)
+    const [lastSavedAt, setLastSavedAt] = useState(null)
+    const idRef = useRef(trainingId)
+    const savingRef = useRef(false)
+    const editCountRef = useRef(0)
+    const failedAtRef = useRef(-1)
     const [previewOpen, setPreviewOpen] = useState(false)
     const [confirmDelete, setConfirmDelete] = useState(false)
     const [deleting, setDeleting] = useState(false)
@@ -310,17 +338,21 @@ export default function TrainingEditor({ companyId, trainingId, backPath }) {
         return () => { cancelled = true }
     }, [companyId, trainingId, isNew])
 
+    const markEdited = () => {
+        editCountRef.current += 1
+        setDirty(true)
+    }
     const setField = (patch) => {
         setForm((prev) => ({ ...prev, ...patch }))
-        setDirty(true)
+        markEdited()
     }
     const updateSlides = (updater) => {
         setSlides(updater)
-        setDirty(true)
+        markEdited()
     }
     const updateQuestions = (updater) => {
         setQuestions(updater)
-        setDirty(true)
+        markEdited()
     }
 
     const allRoleOptions = [
@@ -334,13 +366,16 @@ export default function TrainingEditor({ companyId, trainingId, backPath }) {
         setField({ roles: form.roles.includes(role) ? form.roles.filter((r) => r !== role) : [...form.roles, role] })
     }
 
-    const handleSave = async () => {
+    const persist = async ({ silent }) => {
+        if (savingRef.current) return
+        savingRef.current = true
         setSaving(true)
+        const editsAtStart = editCountRef.current
         try {
             const result = await trainingAdmin('save', {
                 companyId,
                 training: {
-                    id: trainingId,
+                    id: idRef.current || undefined,
                     ...form,
                     passing_score: Number(form.passing_score),
                     due_days: form.due_days === '' ? null : Number(form.due_days),
@@ -348,20 +383,38 @@ export default function TrainingEditor({ companyId, trainingId, backPath }) {
                     questions: questions.map(({ question_text, options, correct_answer_index }) => ({ question_text, options, correct_answer_index })),
                 },
             })
-            toast.success('Training saved')
-            setDirty(false)
-            if (isNew) navigate(`${backPath}/${result.id}`, { replace: true })
+            if (!idRef.current) {
+                idRef.current = result.id
+                setSavedId(result.id)
+                window.history.replaceState(window.history.state, '', `${backPath}/${result.id}`)
+            }
+            failedAtRef.current = -1
+            setLastSavedAt(new Date())
+            if (!silent) toast.success('Training saved')
+            if (editCountRef.current === editsAtStart) setDirty(false)
         } catch (err) {
-            toast.error(err.message)
+            failedAtRef.current = editsAtStart
+            toast.error(silent ? `Autosave failed: ${err.message}` : err.message)
         } finally {
+            savingRef.current = false
             setSaving(false)
         }
     }
 
+    const handleSave = () => persist({ silent: false })
+
+    useEffect(() => {
+        if (loading || !dirty || saving) return
+        if (failedAtRef.current === editCountRef.current) return
+        if (!isTrainingSavable(form, slides, questions)) return
+        const timer = setTimeout(() => persist({ silent: true }), AUTOSAVE_DELAY_MS)
+        return () => clearTimeout(timer)
+    })
+
     const handleDelete = async () => {
         setDeleting(true)
         try {
-            await trainingAdmin('delete', { companyId, id: trainingId })
+            await trainingAdmin('delete', { companyId, id: idRef.current })
             toast.success('Training deleted')
             navigate(backPath)
         } catch (err) {
@@ -386,15 +439,24 @@ export default function TrainingEditor({ companyId, trainingId, backPath }) {
                     <h1 className="text-xl font-semibold">{isNew ? 'New training' : form.title || 'Training'}</h1>
                 </div>
                 <div className="flex items-center gap-2">
+                    <span className="text-xs text-muted-foreground flex items-center gap-1 mr-1">
+                        {saving ? (
+                            <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Saving...</>
+                        ) : dirty ? (
+                            'Unsaved changes'
+                        ) : lastSavedAt ? (
+                            <><Check className="w-3.5 h-3.5 text-green-600" /> Saved</>
+                        ) : null}
+                    </span>
                     <Button variant="outline" onClick={() => setPreviewOpen(true)}>
                         <Eye className="w-4 h-4" /> Preview slides
                     </Button>
-                    {!isNew && (
+                    {savedId && (
                         <Button variant="outline" onClick={() => setConfirmDelete(true)}>
                             <Trash2 className="w-4 h-4 text-red-500" /> Delete
                         </Button>
                     )}
-                    <Button onClick={handleSave} disabled={saving || (!isNew && !dirty)} className="bg-[var(--primary-color)] hover:bg-[var(--hover-color)] text-white">
+                    <Button onClick={handleSave} disabled={saving || (!!savedId && !dirty)} className="bg-[var(--primary-color)] hover:bg-[var(--hover-color)] text-white">
                         {saving ? 'Saving...' : 'Save training'}
                     </Button>
                 </div>
