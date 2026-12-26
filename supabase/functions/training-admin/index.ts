@@ -8,6 +8,8 @@ import {
   trainingErrorResponse,
   trainingJson,
 } from '../_shared/training.ts'
+import { cleanRichText } from '../_shared/richText.ts'
+import { RICH_TEXT_MAX_LENGTH } from '../_shared/richTextPolicy.js'
 
 const IMAGE_EXTENSIONS: Record<string, string> = {
   'image/png': 'png',
@@ -55,9 +57,14 @@ function validateTraining(input: any, allowedRoles: string[]) {
 
   const slides = Array.isArray(input.slides) ? input.slides : []
   const cleanSlides = slides.map((s: any, i: number) => {
+    const rawBody = typeof s?.body === 'string' ? s.body : ''
+    if (rawBody.length > RICH_TEXT_MAX_LENGTH) {
+      throw new TrainingError(`Slide ${i + 1} has too much text. Split it into more slides.`)
+    }
+    const text = cleanRichText(rawBody)
     const slide = {
       title: cleanText(s?.title, 200) || null,
-      body: typeof s?.body === 'string' && s.body.trim() ? s.body.slice(0, 20000) : null,
+      body: text.trim() ? text : null,
       image_path: cleanText(s?.image_path, 500) || null,
       video_url: cleanText(s?.video_url, 1000) || null,
     }
